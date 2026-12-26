@@ -22,7 +22,7 @@ Build the stories in order. Story 3 is the first shareable version.
 - [x] 2.2 Add a sparse index and use it for reads
 - [x] 2.3 On startup, cut off any half-written last record
 - [x] 2.4 Rebuild a missing or damaged index
-- [ ] 2.5 Add an fsync setting: every write or every N ms
+- [x] 2.5 Add an fsync setting: every write or every N ms
 
 **Done when:** all acknowledged messages survive a force-kill mid-write.
 
