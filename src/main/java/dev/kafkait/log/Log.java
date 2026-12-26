@@ -12,12 +12,14 @@ public final class Log implements AutoCloseable {
 
     private final Path dir;
     private final long maxSegmentSize;
+    private final boolean syncEveryWrite;
     private final TreeMap<Long, Segment> segments = new TreeMap<>();   // baseOffset → segment
     private Segment active;
 
-    public Log(Path dir, long maxSegmentSize) throws IOException{
+    public Log(Path dir, long maxSegmentSize, boolean syncEveryWrite) throws IOException{
         this.dir = dir;
         this.maxSegmentSize = maxSegmentSize;
+        this.syncEveryWrite = syncEveryWrite;
         Files.createDirectories(dir);
 
         try {
@@ -50,7 +52,7 @@ public final class Log implements AutoCloseable {
 
     private void openSegment(long baseOffset) throws IOException {
         Path file = dir.resolve(String.format("%020d.log", baseOffset));
-        active = new Segment(file, baseOffset);
+        active = new Segment(file, baseOffset, syncEveryWrite);
         segments.put(baseOffset, active);
     }
 

@@ -22,7 +22,7 @@ class SegmentTest {
     void appendReturnsIncreasingOffsets() throws Exception {
         Path file = dir.resolve("test.log");
 
-        try (Segment segment = new Segment(file,0)) {
+        try (Segment segment = new Segment(file,0, false)) {
             assertEquals(0, segment.append(bytes("hello")));
             assertEquals(1, segment.append(bytes("hi")));
             assertEquals(2, segment.append(bytes("bye")));
@@ -33,7 +33,7 @@ class SegmentTest {
 
     @Test
     void readsMessagesBackByOffset() throws Exception {
-        try (Segment segment = new Segment(dir.resolve("test.log"), 0)) {
+        try (Segment segment = new Segment(dir.resolve("test.log"), 0, false)) {
             segment.append(bytes("hello"));
             segment.append(bytes("hi"));
             segment.append(bytes("bye"));
@@ -50,12 +50,12 @@ class SegmentTest {
     void keepsMessagesAfterReopening() throws Exception {
         Path file = dir.resolve("test.log");
 
-        try (Segment segment = new Segment(file, 0)) {
+        try (Segment segment = new Segment(file, 0, false)) {
             segment.append(bytes("hello"));
             segment.append(bytes("hi"));
         }
 
-        try (Segment segment = new Segment(file, 0)) {
+        try (Segment segment = new Segment(file, 0, false)) {
             assertArrayEquals(bytes("hello"), segment.read(0));
             assertEquals(2, segment.append(bytes("bye")));
             assertArrayEquals(bytes("hi"), segment.read(1));
@@ -68,13 +68,13 @@ class SegmentTest {
         Path file = dir.resolve("test.log");
         int count = 10_000;
 
-        try (Segment segment = new Segment(file, 0)) {
+        try (Segment segment = new Segment(file, 0, false)) {
             for (int i = 0; i < count; i++) {
                 segment.append(bytes("message-" + i));
             }
         }
 
-        try (Segment segment = new Segment(file, 0)) {
+        try (Segment segment = new Segment(file, 0, false)) {
             for (int i = 0; i < count; i++) {
                 assertArrayEquals(bytes("message-" + i), segment.read(i));
             }
@@ -86,7 +86,7 @@ class SegmentTest {
         byte[] largest = new byte[Record.MAX_MESSAGE_SIZE];
         largest[largest.length - 1] = 1;   // so we notice if the end goes missing
 
-        try (Segment segment = new Segment(dir.resolve("test.log"), 0)) {
+        try (Segment segment = new Segment(dir.resolve("test.log"), 0, false)) {
             segment.append(largest);
 
             assertArrayEquals(largest, segment.read(0));
@@ -101,7 +101,7 @@ class SegmentTest {
     @Test
     void detectsAMessageDamagedOnDisk() throws Exception {
         Path file = dir.resolve("test.log");
-        try (Segment segment = new Segment(file, 0)) {
+        try (Segment segment = new Segment(file, 0, false)) {
             segment.append(bytes("hello"));
             segment.append(bytes("hi"));
         }
@@ -110,7 +110,7 @@ class SegmentTest {
             channel.write(ByteBuffer.wrap(bytes("x")), Record.HEADER_SIZE);   // "hello" becomes "xello"
         }
 
-        try (Segment segment = new Segment(file, 0)) {
+        try (Segment segment = new Segment(file, 0, false)) {
             IllegalArgumentException error =
                     assertThrows(IllegalArgumentException.class, () -> segment.read(0));
             assertEquals("Checksum mismatch", error.getMessage());
@@ -123,7 +123,7 @@ class SegmentTest {
     @Test
     void cutsOffAHalfWrittenLastRecord() throws Exception {
         Path file = dir.resolve("test.log");
-        try (Segment segment = new Segment(file, 0)) {
+        try (Segment segment = new Segment(file, 0, false)) {
             segment.append(bytes("hello"));   // bytes 0 to 12
             segment.append(bytes("bye"));     // bytes 13 to 23
         }
@@ -133,7 +133,7 @@ class SegmentTest {
             channel.truncate(22);
         }
 
-        try (Segment segment = new Segment(file, 0)) {
+        try (Segment segment = new Segment(file, 0, false)) {
             assertEquals(13, Files.size(file));   // the broken record is gone
             assertArrayEquals(bytes("hello"), segment.read(0));
             assertEquals(1, segment.append(bytes("new")));
@@ -143,7 +143,7 @@ class SegmentTest {
 
     @Test
     void countsOffsetsFromTheBaseOffset() throws Exception {
-        try (Segment segment = new Segment(dir.resolve("test.log"), 1000)) {
+        try (Segment segment = new Segment(dir.resolve("test.log"), 1000, false)) {
             assertEquals(1000, segment.append(bytes("hello")));
             assertEquals(1001, segment.append(bytes("hi")));
 
@@ -155,7 +155,7 @@ class SegmentTest {
 
     @Test
     void readsMessagesBetweenIndexEntries() throws Exception {
-        try (Segment segment = new Segment(dir.resolve("test.log"), 1000)) {
+        try (Segment segment = new Segment(dir.resolve("test.log"), 1000, false)) {
             for (int i = 0; i < 250; i++) {
                 assertEquals(1000 + i, segment.append(bytes("message-" + i)));
             }
@@ -209,13 +209,13 @@ class SegmentTest {
             channel.write(ByteBuffer.allocate(4).putInt(0, -1), 0);
         }
 
-        try (Segment segment = new Segment(file, 0)) {
+        try (Segment segment = new Segment(file, 0, false)) {
             assertArrayEquals(bytes("message-249"), segment.read(249));
         }
     }
 
     private static void appendMessages(Path file, int from, int to) throws Exception {
-        try (Segment segment = new Segment(file, 0)) {
+        try (Segment segment = new Segment(file, 0, false)) {
             for (int i = from; i < to; i++) {
                 assertEquals(i, segment.append(bytes("message-" + i)));
             }
@@ -223,7 +223,7 @@ class SegmentTest {
     }
 
     private static void assertMessagesReadable(Path file, int count) throws Exception {
-        try (Segment segment = new Segment(file, 0)) {
+        try (Segment segment = new Segment(file, 0, false)) {
             assertEquals(count, segment.nextOffset());
             for (int i = 0; i < count; i++) {
                 assertArrayEquals(bytes("message-" + i), segment.read(i));

@@ -22,9 +22,11 @@ public final class Segment implements AutoCloseable{
     private long endPosition = 0;
     private final long baseOffset;
     private final Path indexFile;
+    private final boolean syncEveryWrite;
 
-    public Segment(Path file, long baseOffset) throws IOException {
+    public Segment(Path file, long baseOffset, boolean syncEveryWrite) throws IOException {
         this.baseOffset = baseOffset;
+        this.syncEveryWrite = syncEveryWrite;
         this.indexFile = file.resolveSibling(file.getFileName().toString().replace(".log", ".index"));
         channel = FileChannel.open(file,
                 StandardOpenOption.CREATE,
@@ -51,6 +53,7 @@ public final class Segment implements AutoCloseable{
             while (record.hasRemaining()){
                 writeAt += channel.write(record, writeAt);
             }
+            if (syncEveryWrite) channel.force(false);   // wait until it is really on disk
         } catch (IOException ioe) {
             try {
                 channel.truncate(start);     // remove the half-written record
