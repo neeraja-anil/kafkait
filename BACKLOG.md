@@ -4,7 +4,7 @@
 
 Build the stories in order. Story 3 is the first shareable version.
 
-## Story 1: Append-only log
+## Story 1: Append-only segment
 *As a producer, I want messages saved in order, so that I can read any of them back by offset.*
 
 - [x] 1.1 Set up Maven, Java 21, JUnit and a Git repo
@@ -20,7 +20,7 @@ Build the stories in order. Story 3 is the first shareable version.
 
 - [ ] 2.1 Start a new segment file at a size limit
 - [ ] 2.2 Add a sparse index and use it for reads
-- [ ] 2.3 On startup, cut off any half-written last record
+- [x] 2.3 On startup, cut off any half-written last record
 - [ ] 2.4 Rebuild a missing or damaged index
 - [ ] 2.5 Add an fsync setting: every write or every N ms
 
@@ -40,7 +40,7 @@ Build the stories in order. Story 3 is the first shareable version.
 ## Story 4: Topics and partitions
 *As a producer, I want messages with the same key kept in order, so that related events are processed correctly.*
 
-- [ ] 4.1 Create topics with N partitions, one log each
+- [ ] 4.1 Create topics with N partitions, one segment each
 - [ ] 4.2 Route by key hash, or round-robin without a key
 - [ ] 4.3 Add `CREATE_TOPIC` and `METADATA`
 - [ ] 4.4 Reload topics on restart

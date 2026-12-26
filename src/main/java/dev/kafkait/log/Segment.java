@@ -11,12 +11,12 @@ import java.util.List;
 
 import static dev.kafkait.log.Record.encode;
 
-public final class Log  implements AutoCloseable{
+public final class Segment implements AutoCloseable{
     private final FileChannel channel;
     private final List<Long> positions = new ArrayList<>();
     private long endPosition = 0;
 
-    public Log(Path file) throws IOException {
+    public Segment(Path file) throws IOException {
         channel = FileChannel.open(file,
                 StandardOpenOption.CREATE,
                 StandardOpenOption.READ,
@@ -38,9 +38,19 @@ public final class Log  implements AutoCloseable{
 
         // 3. write until the buffer is empty
         long writeAt = start;
-        while (record.hasRemaining()){
-            writeAt += channel.write(record, writeAt);
+        try {
+            while (record.hasRemaining()){
+                writeAt += channel.write(record, writeAt);
+            }
+        } catch (IOException ioe) {
+            try {
+                channel.truncate(start);     // remove the half-written record
+            } catch (IOException cleanupError) {
+                ioe.addSuppressed(cleanupError);
+            }
+            throw ioe;      // the caller must know it failed
         }
+
         // 4. update endPosition and positions
         endPosition = writeAt;
         positions.add(start);
@@ -84,22 +94,25 @@ public final class Log  implements AutoCloseable{
         long fileSize = channel.size();
         long position = 0;
 
-        while (position < fileSize) {
+        while (fileSize - position >= Record.HEADER_SIZE) {
             // read the 4-byte length
             ByteBuffer lengthBuffer = ByteBuffer.allocate(Integer.BYTES);
             readFully(lengthBuffer, position);
             int length = lengthBuffer.getInt();
 
-            // work out where the next record starts
-            long next = position + Record.HEADER_SIZE + length;
-            if (length < 0 || length > Record.MAX_MESSAGE_SIZE || next > fileSize) {
+            if (length < 0 || length > Record.MAX_MESSAGE_SIZE) {
                 throw new IOException("Damaged record at byte " + position);
             }
+
+            // work out where the next record starts
+            long next = position + Record.HEADER_SIZE + length;
+            if(next > fileSize) break;
 
             positions.add(position);
             position = next;
         }
 
+        if (position < fileSize) channel.truncate(position);
         endPosition = position;
     }
 }
