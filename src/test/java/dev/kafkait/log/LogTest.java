@@ -16,7 +16,7 @@ public class LogTest {
 
     @Test
     void startsANewFileWhenTheCurrentOneIsFull() throws Exception {
-        try (Log log = new Log(dir, 30, false)) {
+        try (Log log = new Log(dir, 30, 1000)) {
             assertEquals(0, log.append(bytes("hello")));   // 13 bytes
             assertEquals(1, log.append(bytes("hi")));      // 23 bytes
             assertEquals(2, log.append(bytes("bye")));     // would be 34, so new file
@@ -34,7 +34,7 @@ public class LogTest {
 
     @Test
     void continuesInTheLastFileAfterReopening() throws Exception {
-        try (Log log = new Log(dir, 30, false)) {
+        try (Log log = new Log(dir, 30, 1000)) {
             log.append(bytes("hello"));   // file 0
             log.append(bytes("hi"));      // file 0
             log.append(bytes("bye"));     // file 2
@@ -42,7 +42,7 @@ public class LogTest {
             log.append(bytes("hey"));     // file 4
         }
 
-        try (Log log = new Log(dir, 30, false)) {
+        try (Log log = new Log(dir, 30, 1000)) {
             assertArrayEquals(bytes("hello"), log.read(0));
             assertArrayEquals(bytes("ok"), log.read(3));
             assertArrayEquals(bytes("hey"), log.read(4));
@@ -55,16 +55,38 @@ public class LogTest {
 
     @Test
     void worksWhenSyncingEveryWrite() throws Exception {
-        try (Log log = new Log(dir, 30, true)) {
+        try (Log log = new Log(dir, 30, 0)) {
             assertEquals(0, log.append(bytes("hello")));
             assertEquals(1, log.append(bytes("hi")));
             assertEquals(2, log.append(bytes("bye")));   // goes to a second file
         }
 
-        try (Log log = new Log(dir, 30, true)) {
+        try (Log log = new Log(dir, 30, 0)) {
             assertArrayEquals(bytes("hello"), log.read(0));
             assertArrayEquals(bytes("hi"), log.read(1));
             assertArrayEquals(bytes("bye"), log.read(2));
+        }
+    }
+
+    @Test
+    void timerSyncsNewMessages() throws Exception {
+        try (Log log = new Log(dir, 1000, 10)) {
+            log.append(bytes("hello"));
+
+            long deadline = System.currentTimeMillis() + 5_000;
+            while (log.hasUnsyncedData() && System.currentTimeMillis() < deadline) {
+                Thread.sleep(5);
+            }
+            assertFalse(log.hasUnsyncedData());
+        }
+    }
+
+    @Test
+    void messagesStayUnsyncedUntilTheTimerRuns() throws Exception {
+        try (Log log = new Log(dir, 1000, 60_000)) {
+            log.append(bytes("hello"));
+
+            assertTrue(log.hasUnsyncedData());
         }
     }
 

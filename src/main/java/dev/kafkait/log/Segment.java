@@ -23,6 +23,7 @@ public final class Segment implements AutoCloseable{
     private final long baseOffset;
     private final Path indexFile;
     private final boolean syncEveryWrite;
+    private boolean unsynced = false;   // are there writes that may not be on disk yet?
 
     public Segment(Path file, long baseOffset, boolean syncEveryWrite) throws IOException {
         this.baseOffset = baseOffset;
@@ -65,6 +66,7 @@ public final class Segment implements AutoCloseable{
 
         // 4. update endPosition and positions
         endPosition = writeAt;
+        if (!syncEveryWrite) unsynced = true;
         track(start);
         // 5. return the offset
         return baseOffset + messageCount - 1;
@@ -93,10 +95,21 @@ public final class Segment implements AutoCloseable{
     @Override
     public synchronized void close() throws IOException {
         try {
+            sync();
             saveIndex();
         } finally {
             channel.close();
         }
+    }
+
+    synchronized void sync() throws IOException {
+        if (!unsynced) return;      // nothing new since the last sync
+        channel.force(false);
+        unsynced = false;
+    }
+
+    synchronized boolean hasUnsyncedData() {
+        return unsynced;
     }
 
     synchronized void saveIndex() throws IOException {

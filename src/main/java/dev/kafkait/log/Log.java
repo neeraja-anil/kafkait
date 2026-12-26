@@ -6,20 +6,26 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 public final class Log implements AutoCloseable {
 
     private final Path dir;
     private final long maxSegmentSize;
-    private final boolean syncEveryWrite;
+    private final long syncEveryMs;                                    // 0 = sync on every write
+    private final ScheduledExecutorService syncTimer;                  // null when syncing every write
+    private IOException syncError;                                     // set if a timed sync ever fails
     private final TreeMap<Long, Segment> segments = new TreeMap<>();   // baseOffset → segment
     private Segment active;
 
-    public Log(Path dir, long maxSegmentSize, boolean syncEveryWrite) throws IOException{
+    public Log(Path dir, long maxSegmentSize, long syncEveryMs) throws IOException{
         this.dir = dir;
         this.maxSegmentSize = maxSegmentSize;
-        this.syncEveryWrite = syncEveryWrite;
+        if (syncEveryMs < 0) throw new IllegalArgumentException("syncEveryMs must be 0 or more: " + syncEveryMs);
+        this.syncEveryMs = syncEveryMs;
         Files.createDirectories(dir);
 
         try {
@@ -28,13 +34,17 @@ public final class Log implements AutoCloseable {
             close();
             throw ioe;
         }
+        syncTimer = syncEveryMs == 0 ? null : startSyncTimer();
     }
 
     public synchronized long append(byte[] message) throws IOException {
+        if (syncError != null) throw new IOException("An earlier disk sync failed", syncError);
+
         long recordSize = Record.HEADER_SIZE + message.length;
         boolean isFull = active.size() + recordSize > maxSegmentSize;
 
         if (active.size() > 0 && isFull) {
+            active.sync();          // the timer only looks at the active segment
             active.saveIndex();
             openSegment(active.nextOffset());
         }
@@ -45,14 +55,14 @@ public final class Log implements AutoCloseable {
         // 1. find the segment that holds this offset
         Map.Entry<Long, Segment> entry = segments.floorEntry(offset);
         // 2. if there is none, throw IndexOutOfBoundsException
-        if(entry == null) throw new IndexOutOfBoundsException("No message at offset" + offset);
+        if(entry == null) throw new IndexOutOfBoundsException("No message at offset " + offset);
         // 3. ask that segment to read it
         return entry.getValue().read(offset);
     }
 
     private void openSegment(long baseOffset) throws IOException {
         Path file = dir.resolve(String.format("%020d.log", baseOffset));
-        active = new Segment(file, baseOffset, syncEveryWrite);
+        active = new Segment(file, baseOffset, syncEveryMs == 0);
         segments.put(baseOffset, active);
     }
 
@@ -79,8 +89,31 @@ public final class Log implements AutoCloseable {
         if (active == null) openSegment(0);   // empty folder, so a new log
     }
 
+    private ScheduledExecutorService startSyncTimer() {
+        ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(task -> {
+            Thread thread = new Thread(task, "kafkait-sync");
+            thread.setDaemon(true);     // don't keep the program running just for this
+            return thread;
+        });
+        timer.scheduleWithFixedDelay(this::syncActive, syncEveryMs, syncEveryMs, TimeUnit.MILLISECONDS);
+        return timer;
+    }
+
+    private synchronized void syncActive() {
+        try {
+            active.sync();
+        } catch (IOException e) {
+            syncError = e;      // nobody is waiting for this thread, so tell the next append
+        }
+    }
+
+    synchronized boolean hasUnsyncedData() {
+        return active.hasUnsyncedData();
+    }
+
     @Override
     public synchronized void close() throws IOException {
+        if (syncTimer != null) syncTimer.shutdown();
         for (Segment segment : segments.values()) {
             segment.close();
         }
