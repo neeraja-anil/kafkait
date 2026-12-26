@@ -15,8 +15,10 @@ public final class Segment implements AutoCloseable{
     private final FileChannel channel;
     private final List<Long> positions = new ArrayList<>();
     private long endPosition = 0;
+    private final long baseOffset;
 
-    public Segment(Path file) throws IOException {
+    public Segment(Path file, long baseOffset) throws IOException {
+        this.baseOffset = baseOffset;
         channel = FileChannel.open(file,
                 StandardOpenOption.CREATE,
                 StandardOpenOption.READ,
@@ -55,15 +57,16 @@ public final class Segment implements AutoCloseable{
         endPosition = writeAt;
         positions.add(start);
         // 5. return the offset
-        return positions.size()-1;
+        return baseOffset + positions.size() - 1;
     }
 
     public synchronized byte[] read(long offset) throws IOException {
         // 1. reject offsets that don't exist
-        if(offset < 0 || offset >= positions.size()) throw new IndexOutOfBoundsException("No message at offset " + offset);
+        long relative = offset - baseOffset;
+        if (relative < 0 || relative >=positions.size()) throw new IndexOutOfBoundsException("No message at offset " + offset);
 
         // 2. find where this record starts
-        int index = (int) offset;
+        int index = (int) relative;
         long start = positions.get(index);
 
         // 3. it ends where the next record starts, or at endPosition if it is the last one
