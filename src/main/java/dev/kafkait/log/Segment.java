@@ -4,10 +4,12 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.zip.CRC32C;
 
 import static dev.kafkait.log.Record.encode;
 
@@ -19,16 +21,18 @@ public final class Segment implements AutoCloseable{
     private final List<Long> positions = new ArrayList<>();
     private long endPosition = 0;
     private final long baseOffset;
+    private final Path indexFile;
 
     public Segment(Path file, long baseOffset) throws IOException {
         this.baseOffset = baseOffset;
+        this.indexFile = file.resolveSibling(file.getFileName().toString().replace(".log", ".index"));
         channel = FileChannel.open(file,
                 StandardOpenOption.CREATE,
                 StandardOpenOption.READ,
                 StandardOpenOption.WRITE
         );
         try {
-            loadPositions();
+            if (!loadIndex()) loadPositions();
         } catch (IOException e) {
             channel.close();
             throw e;
@@ -85,7 +89,55 @@ public final class Segment implements AutoCloseable{
 
     @Override
     public synchronized void close() throws IOException {
-        channel.close();
+        try {
+            saveIndex();
+        } finally {
+            channel.close();
+        }
+    }
+
+    synchronized void saveIndex() throws IOException {
+        int dataSize = 2 * Long.BYTES + positions.size() * Long.BYTES;
+        ByteBuffer buffer = ByteBuffer.allocate(dataSize + Integer.BYTES);
+
+        buffer.putLong(messageCount);
+        buffer.putLong(endPosition);
+        for (long position : positions) {
+            buffer.putLong(position);
+        }
+        buffer.putInt(indexChecksum(buffer.array(), dataSize));
+
+        Files.write(indexFile, buffer.array());
+    }
+
+    private boolean loadIndex() throws IOException {
+        // 1. is there an index file?
+        if (!Files.exists(indexFile)) return false;
+        ByteBuffer buffer = ByteBuffer.wrap(Files.readAllBytes(indexFile));
+
+        // 2. is it complete and undamaged?
+        int dataSize = buffer.capacity() - Integer.BYTES;
+        if (dataSize < 2 * Long.BYTES) return false;
+        if (buffer.getInt(dataSize) != indexChecksum(buffer.array(), dataSize)) return false;
+
+        // 3. does it match the log file?
+        long savedCount = buffer.getLong();
+        long savedEnd = buffer.getLong();
+        if (savedEnd != channel.size()) return false;
+
+        // 4. all good, so use it
+        while (buffer.position() < dataSize) {
+            positions.add(buffer.getLong());
+        }
+        messageCount = savedCount;
+        endPosition = savedEnd;
+        return true;
+    }
+
+    private static int indexChecksum(byte[] bytes, int size) {
+        CRC32C crc = new CRC32C();
+        crc.update(bytes, 0, size);
+        return (int) crc.getValue();
     }
 
     private void readFully(ByteBuffer buffer, long position) throws IOException {

@@ -167,6 +167,70 @@ class SegmentTest {
         }
     }
 
+    @Test
+    void rebuildsAMissingOrDamagedIndex() throws Exception {
+        Path file = dir.resolve("test.log");
+        Path index = dir.resolve("test.index");
+        appendMessages(file, 0, 250);
+
+        Files.delete(index);
+        assertMessagesReadable(file, 250);
+
+        byte[] damaged = Files.readAllBytes(index);
+        damaged[0]++;
+        Files.write(index, damaged);
+        assertMessagesReadable(file, 250);
+
+        Files.write(index, new byte[3]);
+        assertMessagesReadable(file, 250);
+    }
+
+    @Test
+    void ignoresAnOutdatedIndex() throws Exception {
+        Path file = dir.resolve("test.log");
+        Path index = dir.resolve("test.index");
+        appendMessages(file, 0, 150);
+        byte[] oldIndex = Files.readAllBytes(index);
+        appendMessages(file, 150, 250);
+
+        // pretend the broker was killed before it could save the new index
+        Files.write(index, oldIndex);
+
+        assertMessagesReadable(file, 250);
+    }
+
+    @Test
+    void usesTheSavedIndexInsteadOfScanning() throws Exception {
+        Path file = dir.resolve("test.log");
+        appendMessages(file, 0, 250);
+
+        // break the first record's length: a scan would fail on it
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
+            channel.write(ByteBuffer.allocate(4).putInt(0, -1), 0);
+        }
+
+        try (Segment segment = new Segment(file, 0)) {
+            assertArrayEquals(bytes("message-249"), segment.read(249));
+        }
+    }
+
+    private static void appendMessages(Path file, int from, int to) throws Exception {
+        try (Segment segment = new Segment(file, 0)) {
+            for (int i = from; i < to; i++) {
+                assertEquals(i, segment.append(bytes("message-" + i)));
+            }
+        }
+    }
+
+    private static void assertMessagesReadable(Path file, int count) throws Exception {
+        try (Segment segment = new Segment(file, 0)) {
+            assertEquals(count, segment.nextOffset());
+            for (int i = 0; i < count; i++) {
+                assertArrayEquals(bytes("message-" + i), segment.read(i));
+            }
+        }
+    }
+
     private static byte[] bytes(String text) {
         return text.getBytes(StandardCharsets.UTF_8);
     }

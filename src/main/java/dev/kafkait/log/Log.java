@@ -32,7 +32,10 @@ public final class Log implements AutoCloseable {
         long recordSize = Record.HEADER_SIZE + message.length;
         boolean isFull = active.size() + recordSize > maxSegmentSize;
 
-        if (active.size() > 0 && isFull) openSegment(active.nextOffset());
+        if (active.size() > 0 && isFull) {
+            active.saveIndex();
+            openSegment(active.nextOffset());
+        }
         return active.append(message);
     }
 
