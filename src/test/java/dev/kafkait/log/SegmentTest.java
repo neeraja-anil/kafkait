@@ -153,6 +153,20 @@ class SegmentTest {
         }
     }
 
+    @Test
+    void readsMessagesBetweenIndexEntries() throws Exception {
+        try (Segment segment = new Segment(dir.resolve("test.log"), 1000)) {
+            for (int i = 0; i < 250; i++) {
+                assertEquals(1000 + i, segment.append(bytes("message-" + i)));
+            }
+
+            for (int i : new int[] {0, 99, 100, 101, 199, 200, 249}) {
+                assertArrayEquals(bytes("message-" + i), segment.read(1000 + i));
+            }
+            assertThrows(IndexOutOfBoundsException.class, () -> segment.read(1250));
+        }
+    }
+
     private static byte[] bytes(String text) {
         return text.getBytes(StandardCharsets.UTF_8);
     }

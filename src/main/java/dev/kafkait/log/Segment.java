@@ -12,6 +12,9 @@ import java.util.List;
 import static dev.kafkait.log.Record.encode;
 
 public final class Segment implements AutoCloseable{
+
+    private static final int INDEX_INTERVAL = 100;
+    private long messageCount = 0;
     private final FileChannel channel;
     private final List<Long> positions = new ArrayList<>();
     private long endPosition = 0;
@@ -55,27 +58,28 @@ public final class Segment implements AutoCloseable{
 
         // 4. update endPosition and positions
         endPosition = writeAt;
-        positions.add(start);
+        track(start);
         // 5. return the offset
-        return baseOffset + positions.size() - 1;
+        return baseOffset + messageCount - 1;
     }
 
     public synchronized byte[] read(long offset) throws IOException {
         // 1. reject offsets that don't exist
         long relative = offset - baseOffset;
-        if (relative < 0 || relative >=positions.size()) throw new IndexOutOfBoundsException("No message at offset " + offset);
+        if (relative < 0 || relative >= messageCount) throw new IndexOutOfBoundsException("No message at offset " + offset);
 
-        // 2. find where this record starts
-        int index = (int) relative;
-        long start = positions.get(index);
+        // 2. jump to the nearest saved position
+        long position = positions.get((int) (relative / INDEX_INTERVAL));
 
-        // 3. it ends where the next record starts, or at endPosition if it is the last one
-        boolean isLast = index == positions.size() - 1;
-        long end = isLast ? endPosition : positions.get(index + 1);
+        // 3. skip the remaining records
+        long skip = relative % INDEX_INTERVAL;
+        for (int i = 0; i < skip; i++) {
+            position += Record.HEADER_SIZE + readLength(position);
+        }
 
-        // 4. read until the buffer is full
-        ByteBuffer buffer = ByteBuffer.allocate((int) (end - start));
-        readFully(buffer, start);
+        // 4. read this record
+        ByteBuffer buffer = ByteBuffer.allocate(Record.HEADER_SIZE + readLength(position));
+        readFully(buffer, position);
         return Record.decode(buffer);
     }
 
@@ -98,20 +102,10 @@ public final class Segment implements AutoCloseable{
         long position = 0;
 
         while (fileSize - position >= Record.HEADER_SIZE) {
-            // read the 4-byte length
-            ByteBuffer lengthBuffer = ByteBuffer.allocate(Integer.BYTES);
-            readFully(lengthBuffer, position);
-            int length = lengthBuffer.getInt();
+            long next = position + Record.HEADER_SIZE + readLength(position);
+            if (next > fileSize) break;   // the last record is incomplete
 
-            if (length < 0 || length > Record.MAX_MESSAGE_SIZE) {
-                throw new IOException("Damaged record at byte " + position);
-            }
-
-            // work out where the next record starts
-            long next = position + Record.HEADER_SIZE + length;
-            if(next > fileSize) break;
-
-            positions.add(position);
+            track(position);
             position = next;
         }
 
@@ -124,6 +118,21 @@ public final class Segment implements AutoCloseable{
     }
 
     public synchronized long nextOffset() {
-        return baseOffset + positions.size();
+        return baseOffset + messageCount;
+    }
+
+    private int readLength(long position) throws IOException {
+        ByteBuffer buffer = ByteBuffer.allocate(Integer.BYTES);
+        readFully(buffer, position);
+        int length = buffer.getInt();
+        if (length < 0 || length > Record.MAX_MESSAGE_SIZE) {
+            throw new IOException("Damaged record at byte " + position);
+        }
+        return length;
+    }
+
+    private void track(long position) {
+        if (messageCount % INDEX_INTERVAL == 0) positions.add(position);
+        messageCount++;
     }
 }
