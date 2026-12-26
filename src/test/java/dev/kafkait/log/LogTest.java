@@ -32,6 +32,27 @@ public class LogTest {
         }
     }
 
+    @Test
+    void continuesInTheLastFileAfterReopening() throws Exception {
+        try (Log log = new Log(dir, 30)) {
+            log.append(bytes("hello"));   // file 0
+            log.append(bytes("hi"));      // file 0
+            log.append(bytes("bye"));     // file 2
+            log.append(bytes("ok"));      // file 2
+            log.append(bytes("hey"));     // file 4
+        }
+
+        try (Log log = new Log(dir, 30)) {
+            assertArrayEquals(bytes("hello"), log.read(0));
+            assertArrayEquals(bytes("ok"), log.read(3));
+            assertArrayEquals(bytes("hey"), log.read(4));
+
+            assertEquals(5, log.append(bytes("yo")));
+            assertArrayEquals(bytes("yo"), log.read(5));
+            assertEquals(21, Files.size(dir.resolve("00000000000000000004.log")));
+        }
+    }
+
     private static byte[] bytes(String text) {
         return text.getBytes(StandardCharsets.UTF_8);
     }

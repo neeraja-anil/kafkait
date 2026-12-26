@@ -3,8 +3,10 @@ package dev.kafkait.log;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
 public final class Log implements AutoCloseable {
 
@@ -17,7 +19,13 @@ public final class Log implements AutoCloseable {
         this.dir = dir;
         this.maxSegmentSize = maxSegmentSize;
         Files.createDirectories(dir);
-        openSegment(0);
+
+        try {
+            loadSegments();
+        } catch (IOException ioe) {
+            close();
+            throw ioe;
+        }
     }
 
     public synchronized long append(byte[] message) throws IOException {
@@ -41,6 +49,29 @@ public final class Log implements AutoCloseable {
         Path file = dir.resolve(String.format("%020d.log", baseOffset));
         active = new Segment(file, baseOffset);
         segments.put(baseOffset, active);
+    }
+
+    private void loadSegments() throws IOException {
+        List<Path> files;
+        try (Stream<Path> paths = Files.list(dir)) {
+            files = paths
+                    .filter(path -> path.getFileName().toString().endsWith(".log"))
+                    .sorted()
+                    .toList();
+        }
+
+        for (Path file : files) {
+            String name = file.getFileName().toString();
+            long baseOffset = Long.parseLong(name.replace(".log", ""));
+
+            // each file must continue exactly where the previous one ended
+            if (active != null && baseOffset != active.nextOffset()) {
+                throw new IOException("Missing messages before offset " + baseOffset);
+            }
+            openSegment(baseOffset);
+        }
+
+        if (active == null) openSegment(0);   // empty folder, so a new log
     }
 
     @Override

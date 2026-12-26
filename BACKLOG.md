@@ -18,7 +18,7 @@ Build the stories in order. Story 3 is the first shareable version.
 ## Story 2: Segments and crash recovery
 *As an operator, I want the broker to recover from a crash, so that acknowledged messages aren't lost.*
 
-- [ ] 2.1 Start a new segment file at a size limit
+- [x] 2.1 Start a new segment file at a size limit
 - [ ] 2.2 Add a sparse index and use it for reads
 - [x] 2.3 On startup, cut off any half-written last record
 - [ ] 2.4 Rebuild a missing or damaged index
