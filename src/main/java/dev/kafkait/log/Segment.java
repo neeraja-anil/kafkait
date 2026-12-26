@@ -118,4 +118,12 @@ public final class Segment implements AutoCloseable{
         if (position < fileSize) channel.truncate(position);
         endPosition = position;
     }
+
+    public synchronized long size() {
+        return endPosition;
+    }
+
+    public synchronized long nextOffset() {
+        return baseOffset + positions.size();
+    }
 }
