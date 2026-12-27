@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runs Kafkait from the compiled classes. Build them first with: mvn compile
+cd "$(dirname "$0")" || exit 1
+exec java -cp target/classes dev.kafkait.Main "$@"

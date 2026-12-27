@@ -90,6 +90,16 @@ public class LogTest {
         }
     }
 
+    @Test
+    void refusesToOpenTheSameFolderTwice() throws Exception {
+        try (Log log = new Log(dir, 1000, 1000)) {
+            assertThrows(java.io.IOException.class, () -> new Log(dir, 1000, 1000));
+            assertEquals(0, log.append(bytes("still works")));
+        }
+
+        new Log(dir, 1000, 1000).close();   // fine once the first one is closed
+    }
+
     private static byte[] bytes(String text) {
         return text.getBytes(StandardCharsets.UTF_8);
     }

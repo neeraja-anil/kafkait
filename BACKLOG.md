@@ -32,8 +32,8 @@ Build the stories in order. Story 3 is the first shareable version.
 - [x] 3.1 Design the request and response format
 - [x] 3.2 Build the server using virtual threads
 - [x] 3.3 Handle `PRODUCE` and `FETCH`
-- [ ] 3.4 Build a small Java client and CLI
-- [ ] 3.5 Handle bad requests, disconnects and shutdown
+- [x] 3.4 Build a small Java client and CLI
+- [x] 3.5 Handle bad requests, disconnects and shutdown
 
 **Done when:** 50 clients can produce at once without lost or mixed-up messages.
 

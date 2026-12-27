@@ -1,8 +1,11 @@
 package dev.kafkait.log;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -15,6 +18,7 @@ public final class Log implements AutoCloseable {
 
     private final Path dir;
     private final long maxSegmentSize;
+    private final FileChannel lock;                                    // held while this log is open
     private final long syncEveryMs;                                    // 0 = sync on every write
     private final ScheduledExecutorService syncTimer;                  // null when syncing every write
     private IOException syncError;                                     // set if a timed sync ever fails
@@ -27,6 +31,7 @@ public final class Log implements AutoCloseable {
         if (syncEveryMs < 0) throw new IllegalArgumentException("syncEveryMs must be 0 or more: " + syncEveryMs);
         this.syncEveryMs = syncEveryMs;
         Files.createDirectories(dir);
+        lock = lockFolder();
 
         try {
             loadSegments();
@@ -58,6 +63,18 @@ public final class Log implements AutoCloseable {
         if(entry == null) throw new IndexOutOfBoundsException("No message at offset " + offset);
         // 3. ask that segment to read it
         return entry.getValue().read(offset);
+    }
+
+    /** Stops two brokers from writing to the same files. The OS releases the lock even after kill -9. */
+    private FileChannel lockFolder() throws IOException {
+        FileChannel channel = FileChannel.open(dir.resolve(".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+        try {
+            if (channel.tryLock() != null) return channel;
+        } catch (OverlappingFileLockException e) {
+            // already open in this same program
+        }
+        channel.close();
+        throw new IOException("Already in use by another Kafkait: " + dir);
     }
 
     private void openSegment(long baseOffset) throws IOException {
@@ -114,8 +131,10 @@ public final class Log implements AutoCloseable {
     @Override
     public synchronized void close() throws IOException {
         if (syncTimer != null) syncTimer.shutdown();
-        for (Segment segment : segments.values()) {
-            segment.close();
+        try (lock) {
+            for (Segment segment : segments.values()) {
+                segment.close();
+            }
         }
     }
 }
