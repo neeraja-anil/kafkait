@@ -1,41 +1,47 @@
 package dev.kafkait.net;
 
-import dev.kafkait.log.Log;
+import dev.kafkait.topic.Broker;
+import dev.kafkait.topic.Topic.Location;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Lets other programs use a Log over the network. The caller still owns the Log and closes it. */
+/** Lets other programs use a Broker over the network. The caller still owns the Broker and closes it. */
 public final class Server implements AutoCloseable {
 
     // request types
     static final byte PRODUCE = 1;
     static final byte FETCH = 2;
+    static final byte CREATE_TOPIC = 3;
+    static final byte METADATA = 4;
 
     // reply statuses
     static final byte OK = 0;
     static final byte ERROR = 1;
 
-    private final Log log;
+    private final Broker broker;
     private final ServerSocket serverSocket;
     private final Thread acceptThread;
     private final ExecutorService clientThreads = Executors.newVirtualThreadPerTaskExecutor();
     private final Set<Socket> clients = ConcurrentHashMap.newKeySet();
 
     /** Use port 0 to let the OS pick a free one. */
-    public Server(Log log, int port) throws IOException {
-        this.log = log;
+    public Server(Broker broker, int port) throws IOException {
+        this.broker = broker;
         // there is no login yet, so only accept connections from this computer
         this.serverSocket = new ServerSocket(port, 50, InetAddress.getLoopbackAddress());
         this.acceptThread = Thread.ofPlatform().name("kafkait-accept").start(this::acceptClients);
@@ -76,21 +82,57 @@ public final class Server implements AutoCloseable {
     }
 
     private Frame reply(Frame request) {
+        ByteBuffer in = ByteBuffer.wrap(request.body());
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(body);
         try {
-            return switch (request.type()) {
-                case PRODUCE -> {
-                    long offset = log.append(request.body());
-                    yield new Frame(OK, ByteBuffer.allocate(Long.BYTES).putLong(offset).array());
-                }
-                case FETCH -> {
-                    if (request.body().length != Long.BYTES) yield error("FETCH needs an 8-byte offset");
-                    long offset = ByteBuffer.wrap(request.body()).getLong();
-                    yield new Frame(OK, log.read(offset));
-                }
-                default -> error("Unknown request type " + request.type());
-            };
+            switch (request.type()) {
+                case PRODUCE -> produce(in, out);
+                case FETCH -> fetch(in, out);
+                case CREATE_TOPIC -> createTopic(in);
+                case METADATA -> metadata(out);
+                default -> throw new IllegalArgumentException("Unknown request type " + request.type());
+            }
+            return new Frame(OK, body.toByteArray());
+        } catch (BufferUnderflowException e) {
+            return error("The request is too short");
         } catch (IOException | IllegalArgumentException | IndexOutOfBoundsException e) {
             return error(String.valueOf(e.getMessage()));
+        }
+    }
+
+    // [topic][key][message] -> [partition: 4][offset: 8]
+    private void produce(ByteBuffer in, DataOutputStream out) throws IOException {
+        String topic = Fields.readText(in);
+        byte[] key = Fields.readBytes(in);
+        byte[] message = Fields.readBytes(in);
+        if (message == null) throw new IllegalArgumentException("The message is missing");
+
+        Location saved = broker.topic(topic).append(key, message);
+        out.writeInt(saved.partition());
+        out.writeLong(saved.offset());
+    }
+
+    // [topic][partition: 4][offset: 8] -> the message
+    private void fetch(ByteBuffer in, DataOutputStream out) throws IOException {
+        String topic = Fields.readText(in);
+        int partition = in.getInt();
+        long offset = in.getLong();
+        out.write(broker.topic(topic).read(partition, offset));
+    }
+
+    // [topic][partition count: 4] -> nothing
+    private void createTopic(ByteBuffer in) throws IOException {
+        String topic = Fields.readText(in);
+        int partitionCount = in.getInt();
+        broker.createTopic(topic, partitionCount);
+    }
+
+    // nothing -> [topic][partition count: 4], repeated for every topic
+    private void metadata(DataOutputStream out) throws IOException {
+        for (Map.Entry<String, Integer> topic : broker.partitionCounts().entrySet()) {
+            Fields.writeText(out, topic.getKey());
+            out.writeInt(topic.getValue());
         }
     }
 

@@ -1,8 +1,9 @@
 package dev.kafkait;
 
-import dev.kafkait.log.Log;
 import dev.kafkait.net.Client;
 import dev.kafkait.net.Server;
+import dev.kafkait.topic.Broker;
+import dev.kafkait.topic.Topic.Location;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.nio.charset.StandardCharsets;
@@ -16,20 +17,34 @@ public final class Main {
     private static final long SEGMENT_SIZE = 100 * 1024 * 1024;   // 100 MB
     private static final long SYNC_EVERY_MS = 100;
 
+    private static final String USAGE = """
+            Usage:
+              kafkait serve
+              kafkait create <topic> <partitions>
+              kafkait topics
+              kafkait produce <topic> [key] <message>
+              kafkait fetch <topic> <partition> <offset>""";
+
     public static void main(String[] args) {
         try {
             String command = args.length == 0 ? "" : args[0];
             if (command.equals("serve") && args.length == 1) {
                 serve();
-            } else if (command.equals("produce") && args.length == 2) {
-                produce(args[1]);
-            } else if (command.equals("fetch") && args.length == 2) {
-                fetch(Long.parseLong(args[1]));
+            } else if (command.equals("create") && args.length == 3) {
+                create(args[1], Integer.parseInt(args[2]));
+            } else if (command.equals("topics") && args.length == 1) {
+                topics();
+            } else if (command.equals("produce") && args.length == 3) {
+                produce(args[1], null, args[2]);
+            } else if (command.equals("produce") && args.length == 4) {
+                produce(args[1], args[2], args[3]);
+            } else if (command.equals("fetch") && args.length == 4) {
+                fetch(args[1], Integer.parseInt(args[2]), Long.parseLong(args[3]));
             } else {
-                fail("Usage:\n  kafkait serve\n  kafkait produce <message>\n  kafkait fetch <offset>");
+                fail(USAGE);
             }
         } catch (NumberFormatException e) {
-            fail("The offset must be a number");
+            fail("Partitions and offsets must be numbers");
         } catch (ConnectException e) {
             fail("No server is running. Start one with: kafkait serve");
         } catch (IOException e) {
@@ -38,18 +53,18 @@ public final class Main {
     }
 
     private static void serve() throws IOException {
-        Log log = new Log(DATA_DIR, SEGMENT_SIZE, SYNC_EVERY_MS);
+        Broker broker = new Broker(DATA_DIR, SEGMENT_SIZE, SYNC_EVERY_MS);
         Server server;
         try {
-            server = new Server(log, PORT);
+            server = new Server(broker, PORT);
         } catch (IOException e) {
-            log.close();
+            broker.close();
             throw e;
         }
 
         // runs on Ctrl+C, but not on kill -9
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            try (log; server) {
+            try (broker; server) {
                 System.out.println("Stopping");
             } catch (IOException e) {
                 System.err.println("Could not stop cleanly: " + e);
@@ -58,16 +73,34 @@ public final class Main {
         System.out.println("Kafkait is listening on port " + server.port());
     }
 
-    private static void produce(String message) throws IOException {
+    private static void create(String topic, int partitions) throws IOException {
         try (Client client = new Client("localhost", PORT)) {
-            System.out.println("offset " + client.produce(message.getBytes(StandardCharsets.UTF_8)));
+            client.createTopic(topic, partitions);
+            System.out.println("created " + topic);
         }
     }
 
-    private static void fetch(long offset) throws IOException {
+    private static void topics() throws IOException {
         try (Client client = new Client("localhost", PORT)) {
-            System.out.println(new String(client.fetch(offset), StandardCharsets.UTF_8));
+            client.topics().forEach((topic, partitions) -> System.out.println(topic + ", partitions: " + partitions));
         }
+    }
+
+    private static void produce(String topic, String key, String message) throws IOException {
+        try (Client client = new Client("localhost", PORT)) {
+            Location saved = client.produce(topic, key == null ? null : bytes(key), bytes(message));
+            System.out.println("partition " + saved.partition() + ", offset " + saved.offset());
+        }
+    }
+
+    private static void fetch(String topic, int partition, long offset) throws IOException {
+        try (Client client = new Client("localhost", PORT)) {
+            System.out.println(new String(client.fetch(topic, partition, offset), StandardCharsets.UTF_8));
+        }
+    }
+
+    private static byte[] bytes(String text) {
+        return text.getBytes(StandardCharsets.UTF_8);
     }
 
     private static void fail(String message) {

@@ -42,7 +42,7 @@ Build the stories in order. Story 3 is the first shareable version.
 
 - [x] 4.1 Create topics with N partitions, one segment each
 - [x] 4.2 Route by key hash, or round-robin without a key
-- [ ] 4.3 Add `CREATE_TOPIC` and `METADATA`
+- [x] 4.3 Add `CREATE_TOPIC` and `METADATA`
 - [x] 4.4 Reload topics on restart
 - [x] 4.5 Test ordering per key
 
@@ -62,7 +62,7 @@ Build the stories in order. Story 3 is the first shareable version.
 Tip: do 5.1 first with fixed partition assignment, then add rebalancing.
 
 ## Story 6: Benchmark and demo
-*As a recruiter or interviewer, I want to see it working quickly, so that I can judge the engineering.*
+*As a new user,I want to run a demo and see its performance numbers quickly, so that I can understand how it works and how well it holds up.*
 
 - [ ] 6.1 Measure throughput and p99 latency for each fsync setting
 - [ ] 6.2 Build a dashboard for partitions, offsets and lag

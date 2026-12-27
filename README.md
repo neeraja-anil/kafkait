@@ -16,24 +16,27 @@ mvn compile
 In a second terminal:
 
 ```sh
-./kafkait produce "hello"    # offset 0
-./kafkait fetch 0            # hello
+./kafkait create payments 3                       # a topic with 3 partitions
+./kafkait produce payments customer-42 "paid 500" # prints the partition and offset
+./kafkait fetch payments 2 0                      # paid 500
 ```
 
-Now kill the server with `kill -9`, start it again, and fetch offset 0. The message is still there.
+Now kill the server with `kill -9`, start it again, and fetch the same message. It is still there.
 
 ## How it works
 
 ```
-client ──► Server ──► Log ──► Segment ──► disk
-           network    picks    reads and
-                      a file   writes it
+client ──► Server ──► Broker ──► Topic ──► Log ──► Segment ──► disk
+           network    picks a    picks a   picks    reads and
+                      topic      partition a file   writes it
 ```
 
 | Part | Job |
 |---|---|
 | `Server` | Gives each client its own virtual thread |
-| `Log` | Splits messages across files and finds the right one |
+| `Broker` | Creates topics and finds them again after a restart |
+| `Topic` | Sends messages with the same key to the same partition |
+| `Log` | One partition: splits messages across files and finds the right one |
 | `Segment` | One file of messages, plus a small index |
 | `Record` | One message as bytes, with a checksum |
 
@@ -45,6 +48,7 @@ A message on disk looks like this:
 
 ## What it can do
 
+- **Keep order where it matters.** Messages with the same key stay in order.
 - **Survive crashes.** A half-written message is removed on startup.
 - **Detect damage.** Every message has a CRC32C checksum.
 - **Find messages quickly.** The index stores every 100th position, so it stays small.
@@ -61,7 +65,7 @@ A message on disk looks like this:
 
 ## What it doesn't do yet
 
-- Topics, partitions and consumer groups (coming next, see the [backlog](BACKLOG.md))
+- Consumer groups (coming next, see the [backlog](BACKLOG.md))
 - Copies on several machines
 - Logins or encryption, so it only accepts connections from your own computer
 

@@ -9,9 +9,12 @@ import java.nio.ByteBuffer;
 /** One request or reply: [size: 4][type: 1][body]. In a reply, the type is the status. */
 record Frame(byte type, byte[] body) {
 
-    static final int MAX_SIZE = 1 + Record.MAX_MESSAGE_SIZE;
+    // the largest message, plus 64 KB for the topic name and key
+    static final int MAX_SIZE = Record.MAX_MESSAGE_SIZE + 64 * 1024;
 
     void writeTo(DataOutputStream out) throws IOException {
+        if (body.length >= MAX_SIZE) throw new IOException("Too large to send: " + body.length + " bytes");
+
         // send everything in one write: TCP can delay small separate pieces by about 40 ms
         ByteBuffer frame = ByteBuffer.allocate(Integer.BYTES + 1 + body.length);
         frame.putInt(1 + body.length);
