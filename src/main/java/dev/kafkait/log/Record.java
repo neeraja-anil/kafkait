@@ -5,7 +5,7 @@ import java.util.zip.CRC32C;
 
 public final class Record {
     static final int HEADER_SIZE = 8;                  // 4 length + 4 checksum
-    static final int MAX_MESSAGE_SIZE = 1024 * 1024;
+    public static final int MAX_MESSAGE_SIZE = 1024 * 1024;
 
     private Record() {}
 

@@ -29,7 +29,7 @@ Build the stories in order. Story 3 is the first shareable version.
 ## Story 3: TCP server
 *As a client app, I want to connect over the network, so that I can send and fetch messages remotely.*
 
-- [ ] 3.1 Design the request and response format
+- [x] 3.1 Design the request and response format
 - [ ] 3.2 Build the server using virtual threads
 - [ ] 3.3 Handle `PRODUCE` and `FETCH`
 - [ ] 3.4 Build a small Java client and CLI
