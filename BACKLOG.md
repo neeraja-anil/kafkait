@@ -40,11 +40,11 @@ Build the stories in order. Story 3 is the first shareable version.
 ## Story 4: Topics and partitions
 *As a producer, I want messages with the same key kept in order, so that related events are processed correctly.*
 
-- [ ] 4.1 Create topics with N partitions, one segment each
-- [ ] 4.2 Route by key hash, or round-robin without a key
+- [x] 4.1 Create topics with N partitions, one segment each
+- [x] 4.2 Route by key hash, or round-robin without a key
 - [ ] 4.3 Add `CREATE_TOPIC` and `METADATA`
 - [ ] 4.4 Reload topics on restart
-- [ ] 4.5 Test ordering per key
+- [x] 4.5 Test ordering per key
 
 **Done when:** each key always lands in one partition, in order.
 
