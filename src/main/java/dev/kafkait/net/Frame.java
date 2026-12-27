@@ -4,6 +4,7 @@ import dev.kafkait.log.Record;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 
 /** One request or reply: [size: 4][type: 1][body]. In a reply, the type is the status. */
 record Frame(byte type, byte[] body) {
@@ -11,10 +12,13 @@ record Frame(byte type, byte[] body) {
     static final int MAX_SIZE = 1 + Record.MAX_MESSAGE_SIZE;
 
     void writeTo(DataOutputStream out) throws IOException {
-        out.writeInt(1 + body.length);
-        out.writeByte(type);
-        out.write(body);
-        out.flush();      // send it now
+        // send everything in one write: TCP can delay small separate pieces by about 40 ms
+        ByteBuffer frame = ByteBuffer.allocate(Integer.BYTES + 1 + body.length);
+        frame.putInt(1 + body.length);
+        frame.put(type);
+        frame.put(body);
+        out.write(frame.array());
+        out.flush();
     }
 
     static Frame readFrom(DataInputStream in) throws IOException {
