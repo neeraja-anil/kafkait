@@ -43,7 +43,7 @@ Build the stories in order. Story 3 is the first shareable version.
 - [x] 4.1 Create topics with N partitions, one segment each
 - [x] 4.2 Route by key hash, or round-robin without a key
 - [ ] 4.3 Add `CREATE_TOPIC` and `METADATA`
-- [ ] 4.4 Reload topics on restart
+- [x] 4.4 Reload topics on restart
 - [x] 4.5 Test ordering per key
 
 **Done when:** each key always lands in one partition, in order.
