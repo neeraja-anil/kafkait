@@ -1,5 +1,6 @@
 package dev.kafkait.topic;
 
+import dev.kafkait.group.OffsetStore;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,12 +21,14 @@ public final class Broker implements AutoCloseable {
     private final long maxSegmentSize;
     private final long syncEveryMs;
     private final Map<String, Topic> topics = new TreeMap<>();
+    private final OffsetStore offsets;
 
     public Broker(Path dataDir, long maxSegmentSize, long syncEveryMs) throws IOException {
         this.dataDir = dataDir;
         this.maxSegmentSize = maxSegmentSize;
         this.syncEveryMs = syncEveryMs;
         Files.createDirectories(dataDir);
+        offsets = new OffsetStore(dataDir.resolve("__offsets"), maxSegmentSize, syncEveryMs);
 
         try {
             loadTopics();
@@ -55,6 +58,21 @@ public final class Broker implements AutoCloseable {
         Topic topic = topics.get(name);
         if (topic == null) throw new IllegalArgumentException("No topic named " + name);
         return topic;
+    }
+
+    /** Remembers that this group should read nextOffset next in this partition. */
+    public void commit(String group, String topic, int partition, long nextOffset) throws IOException {
+        long end = topic(topic).nextOffset(partition);
+        if (nextOffset < 0 || nextOffset > end) {
+            throw new IllegalArgumentException("Can't commit offset " + nextOffset + ", the partition ends at " + end);
+        }
+        offsets.commit(group, topic, partition, nextOffset);
+    }
+
+    /** The offset this group should read next in this partition. */
+    public long committed(String group, String topic, int partition) {
+        topic(topic).nextOffset(partition);     // check that the topic and partition exist
+        return offsets.committed(group, topic, partition);
     }
 
     /** Every topic name with its number of partitions. */
@@ -96,6 +114,11 @@ public final class Broker implements AutoCloseable {
     @Override
     public synchronized void close() throws IOException {
         IOException firstError = null;
+        try {
+            offsets.close();
+        } catch (IOException e) {
+            firstError = e;
+        }
         for (Topic topic : topics.values()) {
             try {
                 topic.close();

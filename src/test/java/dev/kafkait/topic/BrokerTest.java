@@ -80,6 +80,44 @@ class BrokerTest {
         assertThrows(IOException.class, this::open);
     }
 
+    @Test
+    void remembersWhereEachGroupStopped() throws Exception {
+        try (Broker broker = open()) {
+            broker.createTopic("payments", 1);
+            for (int i = 0; i < 5; i++) broker.topic("payments").append(null, bytes("message-" + i));
+
+            broker.commit("ledger", "payments", 0, 3);
+            broker.commit("email", "payments", 0, 5);       // finished everything
+        }
+
+        try (Broker broker = open()) {
+            assertEquals(3, broker.committed("ledger", "payments", 0));
+            assertEquals(5, broker.committed("email", "payments", 0));
+            assertEquals(0, broker.committed("new-group", "payments", 0));
+        }
+    }
+
+    @Test
+    void rejectsImpossibleCommits() throws Exception {
+        try (Broker broker = open()) {
+            broker.createTopic("payments", 1);
+            broker.topic("payments").append(null, bytes("only one"));
+
+            assertThrows(IllegalArgumentException.class, () -> broker.commit("ledger", "payments", 0, 2));
+            assertThrows(IllegalArgumentException.class, () -> broker.commit("ledger", "payments", 0, -1));
+            assertThrows(IllegalArgumentException.class, () -> broker.commit("ledger", "unknown", 0, 0));
+            assertThrows(IndexOutOfBoundsException.class, () -> broker.commit("ledger", "payments", 1, 0));
+            assertEquals(0, broker.committed("ledger", "payments", 0));
+        }
+    }
+
+    @Test
+    void refusesASecondBrokerInTheSameFolder() throws Exception {
+        try (Broker broker = open()) {
+            assertThrows(IOException.class, this::open);
+        }
+    }
+
     private Broker open() throws IOException {
         return new Broker(dir, 1000, 1000);
     }

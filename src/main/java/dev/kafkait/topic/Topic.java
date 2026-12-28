@@ -40,10 +40,19 @@ public final class Topic implements AutoCloseable {
     }
 
     public byte[] read(int partition, long offset) throws IOException {
+        return partition(partition).read(offset);
+    }
+
+    /** The offset the next message in this partition will get. */
+    public long nextOffset(int partition) {
+        return partition(partition).nextOffset();
+    }
+
+    private Log partition(int partition) {
         if (partition < 0 || partition >= partitions.size()) {
             throw new IndexOutOfBoundsException("No partition " + partition);
         }
-        return partitions.get(partition).read(offset);
+        return partitions.get(partition);
     }
 
     public int partitionCount() {

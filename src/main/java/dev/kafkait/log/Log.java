@@ -77,6 +77,11 @@ public final class Log implements AutoCloseable {
         throw new IOException("Already in use by another Kafkait: " + dir);
     }
 
+    /** The offset the next message will get. */
+    public synchronized long nextOffset() {
+        return active.nextOffset();
+    }
+
     private void openSegment(long baseOffset) throws IOException {
         Path file = dir.resolve(String.format("%020d.log", baseOffset));
         active = new Segment(file, baseOffset, syncEveryMs == 0);

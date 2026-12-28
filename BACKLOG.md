@@ -51,7 +51,7 @@ Build the stories in order. Story 3 is the first shareable version.
 ## Story 5: Consumer groups
 *As a consumer, I want to share work with my group and resume where I left off, so that processing can scale and survive restarts.*
 
-- [ ] 5.1 Save committed offsets per group and partition
+- [x] 5.1 Save committed offsets per group and partition
 - [ ] 5.2 Add join, leave and heartbeat
 - [ ] 5.3 Assign partitions to members
 - [ ] 5.4 Rebalance when a member joins, leaves or dies
