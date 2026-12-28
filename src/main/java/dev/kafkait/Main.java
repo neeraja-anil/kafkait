@@ -32,6 +32,8 @@ public final class Main {
               kafkait topics
               kafkait produce <topic> [key] <message>
               kafkait fetch <topic> <partition> <offset>
+              kafkait read <topic> <partition> <offset>
+              kafkait readAll <topic>
               kafkait consume <topic> <group>
               kafkait demo
               kafkait bench""";
@@ -51,6 +53,10 @@ public final class Main {
                 produce(args[1], args[2], args[3]);
             } else if (command.equals("fetch") && args.length == 4) {
                 fetch(args[1], Integer.parseInt(args[2]), Long.parseLong(args[3]));
+            } else if (command.equals("read") && args.length == 4) {
+                read(args[1], Integer.parseInt(args[2]), Long.parseLong(args[3]));
+            } else if (command.equals("readAll") && args.length == 2) {
+                readAll(args[1]);
             } else if (command.equals("consume") && args.length == 3) {
                 consume(args[1], args[2]);
             } else if (command.equals("demo") && args.length == 1) {
@@ -130,6 +136,28 @@ public final class Main {
     private static void fetch(String topic, int partition, long offset) throws IOException {
         try (Client client = new Client("localhost", PORT)) {
             System.out.println(new String(client.fetch(topic, partition, offset), StandardCharsets.UTF_8));
+        }
+    }
+
+    private static void read(String topic, int partition, long from) throws IOException {
+        try (Client client = new Client("localhost", PORT)) {
+            long end = client.progress("read", topic, partition).end();
+            for (long offset = from; offset < end; offset++) {
+                byte[] message = client.fetch(topic, partition, offset);
+                System.out.println("partition " + partition + ", offset " + offset + ": "
+                        + new String(message, StandardCharsets.UTF_8));
+            }
+        }
+    }
+
+    private static void readAll(String topic) throws IOException {
+        Integer count;
+        try (Client client = new Client("localhost", PORT)) {
+            count = client.topics().get(topic);
+        }
+        if (count == null) throw new IOException("No topic named " + topic);
+        for (int partition = 0; partition < count; partition++) {
+            read(topic, partition, 0);
         }
     }
 
