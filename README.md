@@ -25,12 +25,21 @@ In a second terminal:
 
 ```sh
 ./kafkait create payments 3                       # a topic with 3 partitions
+./kafkait topics                                  # every topic and its number of partitions
 ./kafkait produce payments customer-42 "paid 500" # prints the partition and offset
 ./kafkait fetch payments 2 0                      # paid 500
-./kafkait consume payments ledger                # prints new messages as they arrive
+./kafkait read payments 2 0                       # partition 2, from offset 0 to the end
+./kafkait readAll payments                        # every message, from the beginning
+./kafkait consume payments ledger                 # prints new messages as they arrive
 ```
 
-While the server runs, open http://localhost:9096 to see every partition, and how far behind each group is.
+While the server runs, open http://localhost:9096 to see how far behind each group is:
+
+![Dashboard with four consumer groups and the lag in each partition](images/dashboard.png)
+
+Below that, it shows how many messages each partition holds:
+
+![Dashboard table with the number of messages in each partition](images/dashboard-partitions.png)
 
 Now kill the server with `kill -9`, start it again, and fetch the same message. It is still there.
 
@@ -61,7 +70,7 @@ A message on disk looks like this:
 
 - **Keep order where it matters.** Messages with the same key stay in order.
 - **Share work.** Consumers in a group split the partitions, and take over when one dies or gets stuck.
-- **Survive crashes.** A half-written message is removed on startup.
+- **Survive crashes.** A half-written message is cut off on startup. A copy of the cut bytes is kept, in case they were damaged and not half-written.
 - **Detect damage.** Every message has a CRC32C checksum.
 - **Find messages quickly.** The index stores every 100th position, so it stays small.
 - **Trade speed for safety.** Sync to disk on every write, or on a timer.
