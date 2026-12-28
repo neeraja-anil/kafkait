@@ -1,9 +1,11 @@
 package dev.kafkait;
 
 import dev.kafkait.net.Client;
+import dev.kafkait.net.Client.Progress;
 import dev.kafkait.net.Server;
 import dev.kafkait.topic.Broker;
 import dev.kafkait.topic.Topic.Location;
+import java.io.EOFException;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.nio.charset.StandardCharsets;
@@ -23,7 +25,8 @@ public final class Main {
               kafkait create <topic> <partitions>
               kafkait topics
               kafkait produce <topic> [key] <message>
-              kafkait fetch <topic> <partition> <offset>""";
+              kafkait fetch <topic> <partition> <offset>
+              kafkait consume <topic> <group>""";
 
     public static void main(String[] args) {
         try {
@@ -40,6 +43,8 @@ public final class Main {
                 produce(args[1], args[2], args[3]);
             } else if (command.equals("fetch") && args.length == 4) {
                 fetch(args[1], Integer.parseInt(args[2]), Long.parseLong(args[3]));
+            } else if (command.equals("consume") && args.length == 3) {
+                consume(args[1], args[2]);
             } else {
                 fail(USAGE);
             }
@@ -47,6 +52,10 @@ public final class Main {
             fail("Partitions and offsets must be numbers");
         } catch (ConnectException e) {
             fail("No server is running. Start one with: kafkait serve");
+        } catch (EOFException e) {
+            fail("The server closed the connection");
+        } catch (InterruptedException e) {
+            fail("Interrupted");
         } catch (IOException e) {
             fail(e.getMessage());
         }
@@ -96,6 +105,31 @@ public final class Main {
     private static void fetch(String topic, int partition, long offset) throws IOException {
         try (Client client = new Client("localhost", PORT)) {
             System.out.println(new String(client.fetch(topic, partition, offset), StandardCharsets.UTF_8));
+        }
+    }
+
+    /** Prints new messages until you stop it. One consumer reads every partition for now. */
+    private static void consume(String topic, String group) throws IOException, InterruptedException {
+        try (Client client = new Client("localhost", PORT)) {
+            Integer partitions = client.topics().get(topic);
+            if (partitions == null) throw new IOException("No topic named " + topic);
+
+            System.out.println("Reading " + topic + " as " + group + ", press Ctrl+C to stop");
+            while (true) {
+                boolean foundMessages = false;
+                for (int partition = 0; partition < partitions; partition++) {
+                    Progress progress = client.progress(group, topic, partition);
+                    for (long offset = progress.next(); offset < progress.end(); offset++) {
+                        String message = new String(client.fetch(topic, partition, offset), StandardCharsets.UTF_8);
+
+                        // process first, then commit: a crash in between repeats a message, but never loses one
+                        System.out.println("partition " + partition + ", offset " + offset + ": " + message);
+                        client.commit(group, topic, partition, offset + 1);
+                        foundMessages = true;
+                    }
+                }
+                if (!foundMessages) Thread.sleep(200);
+            }
         }
     }
 

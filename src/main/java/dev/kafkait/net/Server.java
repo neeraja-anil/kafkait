@@ -28,6 +28,8 @@ public final class Server implements AutoCloseable {
     static final byte FETCH = 2;
     static final byte CREATE_TOPIC = 3;
     static final byte METADATA = 4;
+    static final byte COMMIT = 5;
+    static final byte PROGRESS = 6;
 
     // reply statuses
     static final byte OK = 0;
@@ -91,6 +93,8 @@ public final class Server implements AutoCloseable {
                 case FETCH -> fetch(in, out);
                 case CREATE_TOPIC -> createTopic(in);
                 case METADATA -> metadata(out);
+                case COMMIT -> commit(in);
+                case PROGRESS -> progress(in, out);
                 default -> throw new IllegalArgumentException("Unknown request type " + request.type());
             }
             return new Frame(OK, body.toByteArray());
@@ -134,6 +138,24 @@ public final class Server implements AutoCloseable {
             Fields.writeText(out, topic.getKey());
             out.writeInt(topic.getValue());
         }
+    }
+
+    // [group][topic][partition: 4][next offset: 8] -> nothing
+    private void commit(ByteBuffer in) throws IOException {
+        String group = Fields.readText(in);
+        String topic = Fields.readText(in);
+        int partition = in.getInt();
+        long nextOffset = in.getLong();
+        broker.commit(group, topic, partition, nextOffset);
+    }
+
+    // [group][topic][partition: 4] -> [next offset for this group: 8][end of the partition: 8]
+    private void progress(ByteBuffer in, DataOutputStream out) throws IOException {
+        String group = Fields.readText(in);
+        String topic = Fields.readText(in);
+        int partition = in.getInt();
+        out.writeLong(broker.committed(group, topic, partition));
+        out.writeLong(broker.topic(topic).nextOffset(partition));
     }
 
     private static Frame error(String message) {

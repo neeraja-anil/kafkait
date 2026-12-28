@@ -67,6 +67,28 @@ public final class Client implements AutoCloseable {
         }).array();
     }
 
+    /** Tells the server which offset this group should read next. After finishing message 6, commit 7. */
+    public void commit(String group, String topic, int partition, long nextOffset) throws IOException {
+        send(Server.COMMIT, body -> {
+            Fields.writeText(body, group);
+            Fields.writeText(body, topic);
+            body.writeInt(partition);
+            body.writeLong(nextOffset);
+        });
+    }
+
+    /** The offset a group reads next, and where the partition ends. If they are equal, it has read everything. */
+    public record Progress(long next, long end) {}
+
+    public Progress progress(String group, String topic, int partition) throws IOException {
+        ByteBuffer reply = send(Server.PROGRESS, body -> {
+            Fields.writeText(body, group);
+            Fields.writeText(body, topic);
+            body.writeInt(partition);
+        });
+        return new Progress(reply.getLong(), reply.getLong());
+    }
+
     private interface BodyWriter {
         void writeTo(DataOutputStream body) throws IOException;
     }

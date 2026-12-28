@@ -19,6 +19,7 @@ In a second terminal:
 ./kafkait create payments 3                       # a topic with 3 partitions
 ./kafkait produce payments customer-42 "paid 500" # prints the partition and offset
 ./kafkait fetch payments 2 0                      # paid 500
+./kafkait consume payments ledger                # prints new messages as they arrive
 ```
 
 Now kill the server with `kill -9`, start it again, and fetch the same message. It is still there.
@@ -65,7 +66,7 @@ A message on disk looks like this:
 
 ## What it doesn't do yet
 
-- Consumer groups (coming next, see the [backlog](BACKLOG.md))
+- Sharing one group between several consumers (coming next, see the [backlog](BACKLOG.md))
 - Copies on several machines
 - Logins or encryption, so it only accepts connections from your own computer
 

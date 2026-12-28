@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import dev.kafkait.log.Record;
+import dev.kafkait.net.Client.Progress;
 import dev.kafkait.topic.Broker;
 import dev.kafkait.topic.Topic.Location;
 import java.io.IOException;
@@ -46,6 +47,24 @@ class ClientTest {
             assertError("No topic named unknown", () -> client.fetch("unknown", 0, 0));
             assertError("Topic already exists: payments", () -> client.createTopic("payments", 3));
             assertArrayEquals(bytes("₹500 paid"), client.fetch("payments", 0, 0));   // still connected
+        }
+    }
+
+    @Test
+    void commitsProgressForEachGroup() throws Exception {
+        try (Broker broker = new Broker(dir, 10_000, 1000);
+             Server server = new Server(broker, 0);
+             Client client = new Client("localhost", server.port())) {
+            client.createTopic("payments", 1);
+            for (int i = 0; i < 5; i++) client.produce("payments", null, bytes("message-" + i));
+
+            assertEquals(new Progress(0, 5), client.progress("ledger", "payments", 0));
+            client.commit("ledger", "payments", 0, 3);
+
+            assertEquals(new Progress(3, 5), client.progress("ledger", "payments", 0));
+            assertEquals(new Progress(0, 5), client.progress("email", "payments", 0));
+            assertError("Can't commit offset 6, the partition ends at 5",
+                    () -> client.commit("ledger", "payments", 0, 6));
         }
     }
 
