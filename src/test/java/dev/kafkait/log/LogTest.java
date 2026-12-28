@@ -100,6 +100,18 @@ public class LogTest {
         new Log(dir, 1000, 1000).close();   // fine once the first one is closed
     }
 
+    @Test
+    void aRejectedMessageDoesNotStartANewFile() throws Exception {
+        try (Log log = new Log(dir, 30, 1000)) {
+            log.append(bytes("hello"));
+            byte[] tooBig = new byte[Record.MAX_MESSAGE_SIZE + 1];
+
+            assertThrows(IllegalArgumentException.class, () -> log.append(tooBig));
+
+            assertFalse(Files.exists(dir.resolve("00000000000000000001.log")));
+        }
+    }
+
     private static byte[] bytes(String text) {
         return text.getBytes(StandardCharsets.UTF_8);
     }

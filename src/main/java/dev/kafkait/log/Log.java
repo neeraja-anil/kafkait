@@ -14,6 +14,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
+import static dev.kafkait.log.Record.MAX_MESSAGE_SIZE;
+
 public final class Log implements AutoCloseable {
 
     private final Path dir;
@@ -44,6 +46,7 @@ public final class Log implements AutoCloseable {
 
     public synchronized long append(byte[] message) throws IOException {
         if (syncError != null) throw new IOException("An earlier disk sync failed", syncError);
+        if (message.length > MAX_MESSAGE_SIZE) throw new IllegalArgumentException("Message too long");
 
         long recordSize = Record.HEADER_SIZE + message.length;
         boolean isFull = active.size() + recordSize > maxSegmentSize;
