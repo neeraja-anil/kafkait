@@ -1,6 +1,6 @@
 package dev.kafkait.net;
 
-import dev.kafkait.group.UnknownMemberException;
+import dev.kafkait.group.StaleMemberException;
 import dev.kafkait.topic.Topic.Location;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -70,11 +70,19 @@ public final class Client implements AutoCloseable {
         }).array();
     }
 
-    /** Tells the server which offset this group should read next. After finishing message 6, commit 7. */
+    /**
+     * Sets the offset this group should read next. After finishing message 6, commit 7.
+     * This only works while the group has no consumers. A Consumer has its own commit method.
+     */
     public void commit(String group, String topic, int partition, long nextOffset) throws IOException {
+        commit(group, topic, null, partition, nextOffset);
+    }
+
+    void commit(String group, String topic, String memberId, int partition, long nextOffset) throws IOException {
         send(Server.COMMIT, body -> {
             Fields.writeText(body, group);
             Fields.writeText(body, topic);
+            Fields.writeBytes(body, memberId == null ? null : memberId.getBytes(StandardCharsets.UTF_8));
             body.writeInt(partition);
             body.writeLong(nextOffset);
         });
@@ -101,11 +109,12 @@ public final class Client implements AutoCloseable {
         }));
     }
 
-    List<Integer> heartbeat(String group, String topic, String memberId) throws IOException {
+    List<Integer> heartbeat(String group, String topic, String memberId, List<Integer> inUse) throws IOException {
         ByteBuffer reply = send(Server.HEARTBEAT, body -> {
             Fields.writeText(body, group);
             Fields.writeText(body, topic);
             Fields.writeText(body, memberId);
+            for (int partition : inUse) body.writeInt(partition);
         });
         List<Integer> partitions = new ArrayList<>();
         while (reply.hasRemaining()) partitions.add(reply.getInt());
@@ -139,7 +148,7 @@ public final class Client implements AutoCloseable {
 
         if (reply.type() != Server.OK) {
             String error = new String(reply.body(), StandardCharsets.UTF_8);
-            if (reply.type() == Server.UNKNOWN_MEMBER) throw new UnknownMemberException(error);
+            if (reply.type() == Server.STALE_MEMBER) throw new StaleMemberException(error);
             throw new IOException(error);
         }
         return ByteBuffer.wrap(reply.body());

@@ -1,6 +1,6 @@
 package dev.kafkait.net;
 
-import dev.kafkait.group.UnknownMemberException;
+import dev.kafkait.group.StaleMemberException;
 import dev.kafkait.topic.Broker;
 import dev.kafkait.topic.Topic.Location;
 import java.io.BufferedInputStream;
@@ -15,6 +15,8 @@ import java.net.Socket;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -38,7 +40,7 @@ public final class Server implements AutoCloseable {
     // reply statuses
     static final byte OK = 0;
     static final byte ERROR = 1;
-    static final byte UNKNOWN_MEMBER = 2;       // the consumer should join its group again
+    static final byte STALE_MEMBER = 2;       // the consumer should join its group again
 
     private final Broker broker;
     private final ServerSocket serverSocket;
@@ -106,8 +108,8 @@ public final class Server implements AutoCloseable {
                 default -> throw new IllegalArgumentException("Unknown request type " + request.type());
             }
             return new Frame(OK, body.toByteArray());
-        } catch (UnknownMemberException e) {
-            return new Frame(UNKNOWN_MEMBER, e.getMessage().getBytes(StandardCharsets.UTF_8));
+        } catch (StaleMemberException e) {
+            return new Frame(STALE_MEMBER, e.getMessage().getBytes(StandardCharsets.UTF_8));
         } catch (BufferUnderflowException e) {
             return error("The request is too short");
         } catch (IOException | IllegalArgumentException | IndexOutOfBoundsException e) {
@@ -150,13 +152,15 @@ public final class Server implements AutoCloseable {
         }
     }
 
-    // [group][topic][partition: 4][next offset: 8] -> nothing
+    // [group][topic][member id, or null][partition: 4][next offset: 8] -> nothing
     private void commit(ByteBuffer in) throws IOException {
         String group = Fields.readText(in);
         String topic = Fields.readText(in);
+        byte[] memberId = Fields.readBytes(in);
         int partition = in.getInt();
         long nextOffset = in.getLong();
-        broker.commit(group, topic, partition, nextOffset);
+        broker.commit(group, topic, memberId == null ? null : new String(memberId, StandardCharsets.UTF_8),
+                partition, nextOffset);
     }
 
     // [group][topic][partition: 4] -> [next offset for this group: 8][end of the partition: 8]
@@ -175,12 +179,14 @@ public final class Server implements AutoCloseable {
         Fields.writeText(out, broker.joinGroup(group, topic));
     }
 
-    // [group][topic][member id] -> [partition: 4], repeated for every partition this member should read
+    // [group][topic][member id][partitions in use: 4 each] -> [partitions to use from now on: 4 each]
     private void heartbeat(ByteBuffer in, DataOutputStream out) throws IOException {
         String group = Fields.readText(in);
         String topic = Fields.readText(in);
         String memberId = Fields.readText(in);
-        for (int partition : broker.heartbeat(group, topic, memberId)) {
+        List<Integer> inUse = new ArrayList<>();
+        while (in.hasRemaining()) inUse.add(in.getInt());
+        for (int partition : broker.heartbeat(group, topic, memberId, inUse)) {
             out.writeInt(partition);
         }
     }

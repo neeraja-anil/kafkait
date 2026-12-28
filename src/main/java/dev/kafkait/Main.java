@@ -143,7 +143,9 @@ public final class Main {
                 // process first, then commit: a crash in between repeats a message, but never loses one
                 System.out.println("partition " + message.partition() + ", offset " + message.offset() + ": "
                         + new String(message.value(), StandardCharsets.UTF_8));
-                consumer.commit(message);
+                if (!consumer.commit(message)) {
+                    System.out.println("Not saved: partition " + message.partition() + " now has another owner");
+                }
             }
             System.out.println("Leaving the group");
         } finally {

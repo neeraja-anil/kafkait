@@ -2,7 +2,7 @@ package dev.kafkait.topic;
 
 import dev.kafkait.group.GroupCoordinator;
 import dev.kafkait.group.OffsetStore;
-import dev.kafkait.group.UnknownMemberException;
+import dev.kafkait.group.StaleMemberException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,9 +25,14 @@ public final class Broker implements AutoCloseable {
     private final long syncEveryMs;
     private final Map<String, Topic> topics = new TreeMap<>();
     private final OffsetStore offsets;
-    private final GroupCoordinator groups = new GroupCoordinator(SESSION_TIMEOUT_MS);
+    private final GroupCoordinator groups;
 
     public Broker(Path dataDir, long maxSegmentSize, long syncEveryMs) throws IOException {
+        this(dataDir, maxSegmentSize, syncEveryMs, SESSION_TIMEOUT_MS);
+    }
+
+    public Broker(Path dataDir, long maxSegmentSize, long syncEveryMs, long sessionTimeoutMs) throws IOException {
+        this.groups = new GroupCoordinator(sessionTimeoutMs);
         this.dataDir = dataDir;
         this.maxSegmentSize = maxSegmentSize;
         this.syncEveryMs = syncEveryMs;
@@ -64,13 +69,20 @@ public final class Broker implements AutoCloseable {
         return topic;
     }
 
-    /** Remembers that this group should read nextOffset next in this partition. */
+    /** Commits for a group that has no consumers at the moment. */
     public void commit(String group, String topic, int partition, long nextOffset) throws IOException {
+        commit(group, topic, null, partition, nextOffset);
+    }
+
+    /** Remembers that this group should read nextOffset next. Only the partition's current owner may do this. */
+    public void commit(String group, String topic, String memberId, int partition, long nextOffset)
+            throws IOException {
         long end = topic(topic).nextOffset(partition);
         if (nextOffset < 0 || nextOffset > end) {
             throw new IllegalArgumentException("Can't commit offset " + nextOffset + ", the partition ends at " + end);
         }
-        offsets.commit(group, topic, partition, nextOffset);
+        groups.runAsOwner(group, topic, memberId, partition,
+                () -> offsets.commit(group, topic, partition, nextOffset));
     }
 
     /** The offset this group should read next in this partition. */
@@ -84,9 +96,10 @@ public final class Broker implements AutoCloseable {
         return groups.join(group, topic, topic(topic).partitionCount());
     }
 
-    /** Keeps a consumer in its group, and returns the partitions it should read. */
-    public List<Integer> heartbeat(String group, String topic, String memberId) throws UnknownMemberException {
-        return groups.heartbeat(group, topic, memberId);
+    /** Keeps a consumer in its group, and returns the partitions it should use from now on. */
+    public List<Integer> heartbeat(String group, String topic, String memberId, List<Integer> inUse)
+            throws StaleMemberException {
+        return groups.heartbeat(group, topic, memberId, inUse);
     }
 
     public void leaveGroup(String group, String topic, String memberId) {

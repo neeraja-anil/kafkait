@@ -54,12 +54,10 @@ Build the stories in order. Story 3 is the first shareable version.
 - [x] 5.1 Save committed offsets per group and partition
 - [x] 5.2 Add join, leave and heartbeat
 - [x] 5.3 Assign partitions to members
-- [ ] 5.4 Rebalance when a member joins, leaves or dies
-- [ ] 5.5 Reject commits from outdated members
+- [x] 5.4 Rebalance when a member joins, leaves or dies
+- [x] 5.5 Reject commits from outdated members
 
 **Done when:** after one of three consumers is killed, the others take over from its last commit.
-
-Tip: do 5.1 first with fixed partition assignment, then add rebalancing.
 
 ## Story 6: Benchmark and demo
 *As a new user,I want to run a demo and see its performance numbers quickly, so that I can understand how it works and how well it holds up.*

@@ -50,6 +50,7 @@ A message on disk looks like this:
 ## What it can do
 
 - **Keep order where it matters.** Messages with the same key stay in order.
+- **Share work.** Consumers in a group split the partitions, and take over when one dies or gets stuck.
 - **Survive crashes.** A half-written message is removed on startup.
 - **Detect damage.** Every message has a CRC32C checksum.
 - **Find messages quickly.** The index stores every 100th position, so it stays small.
@@ -66,7 +67,7 @@ A message on disk looks like this:
 
 ## What it doesn't do yet
 
-- Sharing one group between several consumers (coming next, see the [backlog](BACKLOG.md))
+- Cleaning up old commits
 - Copies on several machines
 - Logins or encryption, so it only accepts connections from your own computer
 
