@@ -3,6 +3,7 @@ package dev.kafkait;
 import dev.kafkait.net.Client;
 import dev.kafkait.net.Consumer;
 import dev.kafkait.net.Consumer.Message;
+import dev.kafkait.net.Dashboard;
 import dev.kafkait.net.Server;
 import dev.kafkait.topic.Broker;
 import dev.kafkait.topic.Topic.Location;
@@ -18,8 +19,9 @@ import java.util.concurrent.TimeUnit;
 /** The command line tool. */
 public final class Main {
 
-    private static final int PORT = 9095;
-    private static final Path DATA_DIR = Path.of("data");
+    private static final int PORT = Integer.parseInt(setting("KAFKAIT_PORT", "9095"));
+    private static final int DASHBOARD_PORT = Integer.parseInt(setting("KAFKAIT_DASHBOARD_PORT", "9096"));
+    private static final Path DATA_DIR = Path.of(setting("KAFKAIT_DATA", "data"));
     private static final long SEGMENT_SIZE = 100 * 1024 * 1024;   // 100 MB
     private static final long SYNC_EVERY_MS = 100;
 
@@ -30,7 +32,9 @@ public final class Main {
               kafkait topics
               kafkait produce <topic> [key] <message>
               kafkait fetch <topic> <partition> <offset>
-              kafkait consume <topic> <group>""";
+              kafkait consume <topic> <group>
+              kafkait demo
+              kafkait bench""";
 
     public static void main(String[] args) {
         try {
@@ -49,6 +53,10 @@ public final class Main {
                 fetch(args[1], Integer.parseInt(args[2]), Long.parseLong(args[3]));
             } else if (command.equals("consume") && args.length == 3) {
                 consume(args[1], args[2]);
+            } else if (command.equals("demo") && args.length == 1) {
+                Demo.run();
+            } else if (command.equals("bench") && args.length == 1) {
+                Benchmark.run();
             } else {
                 fail(USAGE);
             }
@@ -60,8 +68,8 @@ public final class Main {
             fail("The server closed the connection");
         } catch (InterruptedException e) {
             fail("Interrupted");
-        } catch (IOException e) {
-            fail(e.getMessage());
+        } catch (Exception e) {
+            fail(e.getMessage() == null ? e.toString() : e.getMessage());
         }
     }
 
@@ -75,15 +83,28 @@ public final class Main {
             throw e;
         }
 
+        Dashboard dashboard = startDashboard(broker);
+
         // runs on Ctrl+C, but not on kill -9
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            try (broker; server) {
+            try (broker; server; dashboard) {
                 System.out.println("Stopping");
             } catch (IOException e) {
                 System.err.println("Could not stop cleanly: " + e);
             }
         }));
         System.out.println("Kafkait is listening on port " + server.port());
+        if (dashboard != null) System.out.println("Dashboard: http://localhost:" + dashboard.port());
+    }
+
+    /** The server is useful without a dashboard, so a problem here must not stop it. */
+    private static Dashboard startDashboard(Broker broker) {
+        try {
+            return new Dashboard(broker, DASHBOARD_PORT);
+        } catch (IOException e) {
+            System.err.println("No dashboard, port " + DASHBOARD_PORT + ": " + e.getMessage());
+            return null;
+        }
     }
 
     private static void create(String topic, int partitions) throws IOException {
@@ -155,6 +176,11 @@ public final class Main {
 
     private static byte[] bytes(String text) {
         return text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** Reads an environment variable. */
+    private static String setting(String name, String defaultValue) {
+        return System.getenv().getOrDefault(name, defaultValue);
     }
 
     private static void fail(String message) {

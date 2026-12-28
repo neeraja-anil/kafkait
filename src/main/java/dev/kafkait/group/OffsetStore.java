@@ -9,6 +9,9 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * Remembers how far each group has read in each partition.
@@ -47,6 +50,15 @@ public final class OffsetStore implements AutoCloseable {
     /** The offset this group should read next. A new group starts at 0. */
     public synchronized long committed(String group, String topic, int partition) {
         return offsets.getOrDefault(new Key(group, topic, partition), 0L);
+    }
+
+    /** Every group that has committed something, with the topics it reads. */
+    public synchronized Map<String, Set<String>> groups() {
+        Map<String, Set<String>> groups = new TreeMap<>();
+        for (Key key : offsets.keySet()) {
+            groups.computeIfAbsent(key.group(), group -> new TreeSet<>()).add(key.topic());
+        }
+        return groups;
     }
 
     static void checkGroupName(String group) {

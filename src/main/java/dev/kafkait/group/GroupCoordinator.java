@@ -78,6 +78,18 @@ public final class GroupCoordinator {
         return partitions;
     }
 
+    /** The members of one group, and who owns which partition. */
+    public record Members(String group, String topic, int count, Map<Integer, String> owners) {}
+
+    public synchronized List<Members> members() {
+        List<Members> all = new ArrayList<>();
+        groups.forEach((key, group) -> {
+            removeSilentMembers(group);
+            all.add(new Members(key.group(), key.topic(), group.lastHeartbeat.size(), Map.copyOf(group.owners)));
+        });
+        return all;
+    }
+
     public interface Action {
         void run() throws IOException;
     }

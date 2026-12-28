@@ -8,9 +8,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.stream.Stream;
 
 /** Holds every topic, creates new ones, and finds the existing ones again on startup. */
@@ -111,6 +115,47 @@ public final class Broker implements AutoCloseable {
         Map<String, Integer> counts = new TreeMap<>();
         topics.forEach((name, topic) -> counts.put(name, topic.partitionCount()));
         return counts;
+    }
+
+    public record PartitionStatus(String topic, int partition, long messages) {}
+
+    /** One group in one partition. The owner is a short member id, or null if nobody reads it now. */
+    public record GroupStatus(String group, String topic, int partition, long next, long end, String owner) {}
+
+    public record Status(int consumers, List<PartitionStatus> partitions, List<GroupStatus> groups) {}
+
+    /** What is going on right now, for the dashboard. */
+    public Status status() {
+        Map<String, Integer> counts = partitionCounts();
+        Map<String, Set<String>> topicsByGroup = offsets.groups();
+        Map<List<String>, Map<Integer, String>> owners = new HashMap<>();
+        int consumers = 0;
+        for (GroupCoordinator.Members members : groups.members()) {
+            consumers += members.count();
+            owners.put(List.of(members.group(), members.topic()), members.owners());
+            if (members.count() > 0) {      // it may not have committed anything yet
+                topicsByGroup.computeIfAbsent(members.group(), group -> new TreeSet<>()).add(members.topic());
+            }
+        }
+
+        List<PartitionStatus> partitions = new ArrayList<>();
+        counts.forEach((name, count) -> {
+            for (int p = 0; p < count; p++) partitions.add(new PartitionStatus(name, p, topic(name).nextOffset(p)));
+        });
+
+        List<GroupStatus> progress = new ArrayList<>();
+        topicsByGroup.forEach((group, names) -> {
+            for (String name : names) {
+                Map<Integer, String> owner = owners.getOrDefault(List.of(group, name), Map.of());
+                for (int p = 0; p < counts.getOrDefault(name, 0); p++) {
+                    long next = offsets.committed(group, name, p);      // before the end, so lag is never negative
+                    String id = owner.get(p);
+                    progress.add(new GroupStatus(group, name, p, next, topic(name).nextOffset(p),
+                            id == null ? null : id.substring(0, 8)));
+                }
+            }
+        });
+        return new Status(consumers, partitions, progress);
     }
 
     private Topic openTopic(String name, int partitionCount) throws IOException {

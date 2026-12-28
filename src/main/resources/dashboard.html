@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kafkait</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --line: #e7e7e7; --bar: #257de0; --bad: #dc3c3d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c; --line: #303030; --bar: #338ced; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px 16px; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 920px; margin: auto; display: grid; gap: 16px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; }
+  h1 { font-size: 22px; margin: 0; }
+  h2 { font-size: 16px; margin: 0; }
+  p { margin: 0 0 12px; color: var(--ink-2); }
+  #state.down { color: var(--ink); font-weight: 600; }
+  #state.down::before { content: "✕ "; color: var(--bad); }
+  section, .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+  section { overflow-x: auto; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; }
+  .tile span { color: var(--ink-2); display: block; }
+  .tile b { font-size: 28px; font-weight: 600; line-height: 1.3; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-weight: 500; color: var(--ink-2); }
+  th, td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  .n { text-align: right; font-variant-numeric: tabular-nums; }
+  .plot { width: 40%; min-width: 120px; }
+  .plot div { height: 12px; background: var(--bar); border-radius: 0 4px 4px 0; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Kafkait</h1><span id="state" role="status">Connecting</span></header>
+  <div class="tiles">
+    <div class="tile"><span>Messages stored</span><b id="messages">–</b></div>
+    <div class="tile"><span>New per second</span><b id="rate">–</b></div>
+    <div class="tile"><span>Active consumers</span><b id="consumers">–</b></div>
+    <div class="tile"><span>Total lag</span><b id="lag">–</b></div>
+  </div>
+  <section>
+    <h2>Consumer groups</h2>
+    <p>Lag is how many messages a group still has to read.</p>
+    <table>
+      <thead><tr><th>Group</th><th>Topic</th><th class="n">Partition</th><th>Read by</th><th class="n">Next offset</th><th class="n">Lag</th><th></th></tr></thead>
+      <tbody id="groups"></tbody>
+    </table>
+  </section>
+  <section>
+    <h2>Partitions</h2>
+    <table>
+      <thead><tr><th>Topic</th><th class="n">Partition</th><th class="n">Messages</th></tr></thead>
+      <tbody id="partitions"></tbody>
+    </table>
+  </section>
+</main>
+<script>
+  const show = (id, value) => document.getElementById(id).textContent = value.toLocaleString("en");
+  const sum = numbers => numbers.reduce((a, b) => a + b, 0);
+  let last = null;    // the previous answer, to work out the messages per second
+
+  function cell(value) {
+    const td = document.createElement("td");
+    if (typeof value === "number") td.className = "n";
+    td.textContent = value.toLocaleString("en");
+    return td;
+  }
+
+  function fill(id, rows, whenEmpty) {
+    const body = document.getElementById(id);
+    if (rows.length === 0) {
+      const td = cell(whenEmpty);
+      td.colSpan = 7;
+      rows = [[td]];
+    }
+    body.replaceChildren(...rows.map(cells => {
+      const tr = document.createElement("tr");
+      tr.append(...cells);
+      return tr;
+    }));
+  }
+
+  function draw(status) {
+    const now = performance.now();
+    const messages = sum(status.partitions.map(p => p.messages));
+    const lags = status.groups.map(g => g.end - g.next);
+    const most = Math.max(1, ...lags);
+
+    show("messages", messages);
+    show("consumers", status.consumers);
+    show("lag", sum(lags));
+    if (last) show("rate", Math.max(0, Math.round((messages - last.messages) * 1000 / (now - last.time))));
+    last = { messages, time: now };
+
+    fill("groups", status.groups.map((g, i) => {
+      const plot = document.createElement("td");
+      plot.className = "plot";
+      const bar = document.createElement("div");
+      bar.style.width = Math.max(0, lags[i]) / most * 100 + "%";
+      plot.title = `${g.group}, ${g.topic} partition ${g.partition}: read ${g.next} of ${g.end}, ${lags[i]} to go`;
+      plot.append(bar);
+      return [cell(g.group), cell(g.topic), cell(g.partition), cell(g.owner ?? "nobody"), cell(g.next), cell(lags[i]), plot];
+    }), "No groups yet. Start one with: ./kafkait consume <topic> <group>");
+    fill("partitions", status.partitions.map(p => [cell(p.topic), cell(p.partition), cell(p.messages)]),
+      "No topics yet. Create one with: ./kafkait create <topic> <partitions>");
+  }
+
+  async function refresh() {
+    const state = document.getElementById("state");
+    try {
+      const response = await fetch("/status", { signal: AbortSignal.timeout(3000) });
+      if (!response.ok) throw new Error(response.status);
+      draw(await response.json());
+      state.className = "";
+      state.textContent = "Live";
+    } catch (e) {
+      last = null;
+      state.className = "down";
+      state.textContent = "Server not reachable, showing old numbers";
+    }
+    setTimeout(refresh, 1000);
+  }
+  refresh();
+</script>
+</body>
+</html>

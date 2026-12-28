@@ -62,10 +62,10 @@ Build the stories in order. Story 3 is the first shareable version.
 ## Story 6: Benchmark and demo
 *As a new user,I want to run a demo and see its performance numbers quickly, so that I can understand how it works and how well it holds up.*
 
-- [ ] 6.1 Measure throughput and p99 latency for each fsync setting
-- [ ] 6.2 Build a dashboard for partitions, offsets and lag
-- [ ] 6.3 Script the "kill the broker" demo
-- [ ] 6.4 Write the README with a diagram, trade-offs and limits
+- [x] 6.1 Measure throughput and p99 latency for each fsync setting
+- [x] 6.2 Build a dashboard for partitions, offsets and lag
+- [x] 6.3 Script the "kill the broker" demo
+- [x] 6.4 Write the README with a diagram, trade-offs and limits
 - [ ] 6.5 Record a 60-second video
 
 **Done when:** a stranger can run the demo from the README with one command.

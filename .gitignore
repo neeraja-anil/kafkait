@@ -1,5 +1,7 @@
 target/
 data/
+demo-*/
+bench-*/
 .idea/
 *.iml
 .vscode/
