@@ -118,6 +118,21 @@ class BrokerTest {
         }
     }
 
+    @Test
+    void aGroupDoesNotSkipNewMessagesWhenOldOnesAreLost() throws Exception {
+        try (Broker broker = open()) {
+            broker.createTopic("payments", 1);
+            for (int i = 0; i < 5; i++) broker.topic("payments").append(null, bytes("old"));
+            broker.commit("ledger", "payments", 0, 5);
+        }
+
+        Files.delete(dir.resolve("payments-0/00000000000000000000.log"));
+
+        try (Broker broker = open()) {
+            assertEquals(0, broker.committed("ledger", "payments", 0));
+        }
+    }
+
     private Broker open() throws IOException {
         return new Broker(dir, 1000, 1000);
     }

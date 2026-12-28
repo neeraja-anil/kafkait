@@ -45,6 +45,7 @@ public final class Broker implements AutoCloseable {
 
         try {
             loadTopics();
+            fixOffsets();
         } catch (IOException e) {
             close();
             throw e;
@@ -204,5 +205,15 @@ public final class Broker implements AutoCloseable {
             }
         }
         if (firstError != null) throw firstError;
+    }
+
+    private void fixOffsets() throws IOException {
+        for (GroupStatus group : status().groups()) {
+            if (group.next() > group.end()) {
+                System.err.println("Group " + group.group() + " was past the end of " + group.topic()
+                        + " partition " + group.partition() + ", moved from " + group.next() + " to " + group.end());
+                offsets.commit(group.group(), group.topic(), group.partition(), group.end() );
+            }
+        }
     }
 }
