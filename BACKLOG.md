@@ -66,7 +66,6 @@ Build the stories in order. Story 3 is the first shareable version.
 - [x] 6.2 Build a dashboard for partitions, offsets and lag
 - [x] 6.3 Script the "kill the broker" demo
 - [x] 6.4 Write the README with a diagram, trade-offs and limits
-- [ ] 6.5 Record a 60-second video
 
 **Done when:** a stranger can run the demo from the README with one command.
 

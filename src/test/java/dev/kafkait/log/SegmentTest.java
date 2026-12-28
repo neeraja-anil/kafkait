@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -139,6 +140,26 @@ class SegmentTest {
             assertEquals(1, segment.append(bytes("new")));
             assertArrayEquals(bytes("new"), segment.read(1));
         }
+    }
+
+    @Test
+    void keepsACopyOfWhatItCutsOff() throws Exception {
+        Path file = dir.resolve("test.log");
+        try (Segment segment = new Segment(file, 0, false)) {
+            for (int i = 0; i < 10; i++) segment.append(bytes("message-" + i));   // 17 bytes each
+        }
+        Files.delete(dir.resolve("test.index"));      // so that it scans the file
+
+        // damage the length of message 3
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
+            channel.write(ByteBuffer.allocate(4).putInt(0, 500_000), 51);
+        }
+        byte[] lost = Arrays.copyOfRange(Files.readAllBytes(file), 51, 170);
+
+        new Segment(file, 0, false).close();
+
+        assertEquals(51, Files.size(file));
+        assertArrayEquals(lost, Files.readAllBytes(dir.resolve("test.log.cut")));
     }
 
     @Test

@@ -22,6 +22,7 @@ public final class Segment implements AutoCloseable{
     private long endPosition = 0;
     private final long baseOffset;
     private final Path indexFile;
+    private final Path cutFile;         // a copy of everything we ever cut off
     private final boolean syncEveryWrite;
     private boolean unsynced = false;   // are there writes that may not be on disk yet?
 
@@ -29,6 +30,7 @@ public final class Segment implements AutoCloseable{
         this.baseOffset = baseOffset;
         this.syncEveryWrite = syncEveryWrite;
         this.indexFile = file.resolveSibling(file.getFileName().toString().replace(".log", ".index"));
+        this.cutFile = file.resolveSibling(file.getFileName() + ".cut");
         channel = FileChannel.open(file,
                 StandardOpenOption.CREATE,
                 StandardOpenOption.READ,
@@ -177,8 +179,23 @@ public final class Segment implements AutoCloseable{
             position = next;
         }
 
-        if (position < fileSize) channel.truncate(position);
+        if (position < fileSize) {
+            saveCopy(position, fileSize);
+            channel.truncate(position);
+        }
         endPosition = position;
+    }
+
+    /**
+     * The end of the file is probably a half-written record. But a damaged length looks the same, and then
+     * good messages follow it. We can't tell which one it is, so keep a copy that a person can look at.
+     */
+    private void saveCopy(long from, long to) throws IOException {
+        ByteBuffer bytes = ByteBuffer.allocate((int) (to - from));      // always smaller than one large record
+        readFully(bytes, from);
+        Files.write(cutFile, bytes.array(),
+                StandardOpenOption.CREATE, StandardOpenOption.APPEND, StandardOpenOption.SYNC);
+        System.err.println("Cut off " + bytes.capacity() + " bytes that could not be read, copy saved in " + cutFile);
     }
 
     public synchronized long size() {
