@@ -1,7 +1,8 @@
 package dev.kafkait;
 
 import dev.kafkait.net.Client;
-import dev.kafkait.net.Client.Progress;
+import dev.kafkait.net.Consumer;
+import dev.kafkait.net.Consumer.Message;
 import dev.kafkait.net.Server;
 import dev.kafkait.topic.Broker;
 import dev.kafkait.topic.Topic.Location;
@@ -10,6 +11,9 @@ import java.io.IOException;
 import java.net.ConnectException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /** The command line tool. */
 public final class Main {
@@ -108,28 +112,42 @@ public final class Main {
         }
     }
 
-    /** Prints new messages until you stop it. One consumer reads every partition for now. */
+    /** Prints new messages until you stop it. */
     private static void consume(String topic, String group) throws IOException, InterruptedException {
-        try (Client client = new Client("localhost", PORT)) {
-            Integer partitions = client.topics().get(topic);
-            if (partitions == null) throw new IOException("No topic named " + topic);
-
-            System.out.println("Reading " + topic + " as " + group + ", press Ctrl+C to stop");
-            while (true) {
-                boolean foundMessages = false;
-                for (int partition = 0; partition < partitions; partition++) {
-                    Progress progress = client.progress(group, topic, partition);
-                    for (long offset = progress.next(); offset < progress.end(); offset++) {
-                        String message = new String(client.fetch(topic, partition, offset), StandardCharsets.UTF_8);
-
-                        // process first, then commit: a crash in between repeats a message, but never loses one
-                        System.out.println("partition " + partition + ", offset " + offset + ": " + message);
-                        client.commit(group, topic, partition, offset + 1);
-                        foundMessages = true;
-                    }
-                }
-                if (!foundMessages) Thread.sleep(200);
+        // Ctrl+C asks the loop to stop, then waits a moment so it can leave the group properly
+        CountDownLatch stopRequested = new CountDownLatch(1);
+        CountDownLatch stopped = new CountDownLatch(1);
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            stopRequested.countDown();
+            try {
+                stopped.await(2, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                // the program is ending anyway
             }
+        }));
+
+        try (Consumer consumer = new Consumer("localhost", PORT, topic, group)) {
+            System.out.println("Reading " + topic + " as " + group + ", press Ctrl+C to stop");
+            List<Integer> partitions = null;
+            while (stopRequested.getCount() > 0) {
+                Message message = consumer.poll();
+                if (!consumer.partitions().equals(partitions)) {
+                    partitions = consumer.partitions();
+                    System.out.println("My partitions: " + partitions);
+                }
+                if (message == null) {
+                    stopRequested.await(200, TimeUnit.MILLISECONDS);     // nothing new, so wait a little
+                    continue;
+                }
+
+                // process first, then commit: a crash in between repeats a message, but never loses one
+                System.out.println("partition " + message.partition() + ", offset " + message.offset() + ": "
+                        + new String(message.value(), StandardCharsets.UTF_8));
+                consumer.commit(message);
+            }
+            System.out.println("Leaving the group");
+        } finally {
+            stopped.countDown();
         }
     }
 

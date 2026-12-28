@@ -53,7 +53,7 @@ class ServerTest {
     @Test
     void repliesWithAnErrorAndKeepsTheConnection() throws Exception {
         try (RawClient client = new RawClient()) {
-            assertError("Unknown request type 7", client.send((byte) 7, new byte[0]));
+            assertError("Unknown request type 99", client.send((byte) 99, new byte[0]));
             assertError("The request is too short", client.send(Server.FETCH, new byte[3]));
             assertError("Invalid length: 1000", client.send(Server.PRODUCE, number(1000)));
             assertError("Invalid length: -2", client.send(Server.PRODUCE, number(-2)));

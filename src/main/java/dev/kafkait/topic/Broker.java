@@ -1,6 +1,8 @@
 package dev.kafkait.topic;
 
+import dev.kafkait.group.GroupCoordinator;
 import dev.kafkait.group.OffsetStore;
+import dev.kafkait.group.UnknownMemberException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,6 +17,7 @@ import java.util.stream.Stream;
 public final class Broker implements AutoCloseable {
 
     static final int MAX_PARTITIONS = 100;              // each one uses open files and a thread
+    private static final long SESSION_TIMEOUT_MS = 5000;    // a consumer silent for longer is treated as dead
     private static final String SUFFIX = ".topic";      // payments.topic contains "3"
 
     private final Path dataDir;
@@ -22,6 +25,7 @@ public final class Broker implements AutoCloseable {
     private final long syncEveryMs;
     private final Map<String, Topic> topics = new TreeMap<>();
     private final OffsetStore offsets;
+    private final GroupCoordinator groups = new GroupCoordinator(SESSION_TIMEOUT_MS);
 
     public Broker(Path dataDir, long maxSegmentSize, long syncEveryMs) throws IOException {
         this.dataDir = dataDir;
@@ -73,6 +77,20 @@ public final class Broker implements AutoCloseable {
     public long committed(String group, String topic, int partition) {
         topic(topic).nextOffset(partition);     // check that the topic and partition exist
         return offsets.committed(group, topic, partition);
+    }
+
+    /** Adds a consumer to a group and returns its member id. */
+    public String joinGroup(String group, String topic) {
+        return groups.join(group, topic, topic(topic).partitionCount());
+    }
+
+    /** Keeps a consumer in its group, and returns the partitions it should read. */
+    public List<Integer> heartbeat(String group, String topic, String memberId) throws UnknownMemberException {
+        return groups.heartbeat(group, topic, memberId);
+    }
+
+    public void leaveGroup(String group, String topic, String memberId) {
+        groups.leave(group, topic, memberId);
     }
 
     /** Every topic name with its number of partitions. */

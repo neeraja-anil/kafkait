@@ -1,5 +1,6 @@
 package dev.kafkait.net;
 
+import dev.kafkait.group.UnknownMemberException;
 import dev.kafkait.topic.Broker;
 import dev.kafkait.topic.Topic.Location;
 import java.io.BufferedInputStream;
@@ -30,10 +31,14 @@ public final class Server implements AutoCloseable {
     static final byte METADATA = 4;
     static final byte COMMIT = 5;
     static final byte PROGRESS = 6;
+    static final byte JOIN_GROUP = 7;
+    static final byte HEARTBEAT = 8;
+    static final byte LEAVE_GROUP = 9;
 
     // reply statuses
     static final byte OK = 0;
     static final byte ERROR = 1;
+    static final byte UNKNOWN_MEMBER = 2;       // the consumer should join its group again
 
     private final Broker broker;
     private final ServerSocket serverSocket;
@@ -95,9 +100,14 @@ public final class Server implements AutoCloseable {
                 case METADATA -> metadata(out);
                 case COMMIT -> commit(in);
                 case PROGRESS -> progress(in, out);
+                case JOIN_GROUP -> joinGroup(in, out);
+                case HEARTBEAT -> heartbeat(in, out);
+                case LEAVE_GROUP -> leaveGroup(in);
                 default -> throw new IllegalArgumentException("Unknown request type " + request.type());
             }
             return new Frame(OK, body.toByteArray());
+        } catch (UnknownMemberException e) {
+            return new Frame(UNKNOWN_MEMBER, e.getMessage().getBytes(StandardCharsets.UTF_8));
         } catch (BufferUnderflowException e) {
             return error("The request is too short");
         } catch (IOException | IllegalArgumentException | IndexOutOfBoundsException e) {
@@ -156,6 +166,31 @@ public final class Server implements AutoCloseable {
         int partition = in.getInt();
         out.writeLong(broker.committed(group, topic, partition));
         out.writeLong(broker.topic(topic).nextOffset(partition));
+    }
+
+    // [group][topic] -> [member id]
+    private void joinGroup(ByteBuffer in, DataOutputStream out) throws IOException {
+        String group = Fields.readText(in);
+        String topic = Fields.readText(in);
+        Fields.writeText(out, broker.joinGroup(group, topic));
+    }
+
+    // [group][topic][member id] -> [partition: 4], repeated for every partition this member should read
+    private void heartbeat(ByteBuffer in, DataOutputStream out) throws IOException {
+        String group = Fields.readText(in);
+        String topic = Fields.readText(in);
+        String memberId = Fields.readText(in);
+        for (int partition : broker.heartbeat(group, topic, memberId)) {
+            out.writeInt(partition);
+        }
+    }
+
+    // [group][topic][member id] -> nothing
+    private void leaveGroup(ByteBuffer in) {
+        String group = Fields.readText(in);
+        String topic = Fields.readText(in);
+        String memberId = Fields.readText(in);
+        broker.leaveGroup(group, topic, memberId);
     }
 
     private static Frame error(String message) {

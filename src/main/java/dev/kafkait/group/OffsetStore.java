@@ -34,7 +34,7 @@ public final class OffsetStore implements AutoCloseable {
 
     /** Saves the offset this group should read next, so after finishing message 6, commit 7. */
     public synchronized void commit(String group, String topic, int partition, long nextOffset) throws IOException {
-        if (!group.matches("[a-zA-Z0-9._-]{1,100}")) throw new IllegalArgumentException("Invalid group name: " + group);
+        checkGroupName(group);
 
         Key key = new Key(group, topic, partition);
         Long current = offsets.get(key);
@@ -47,6 +47,10 @@ public final class OffsetStore implements AutoCloseable {
     /** The offset this group should read next. A new group starts at 0. */
     public synchronized long committed(String group, String topic, int partition) {
         return offsets.getOrDefault(new Key(group, topic, partition), 0L);
+    }
+
+    static void checkGroupName(String group) {
+        if (!group.matches("[a-zA-Z0-9._-]{1,100}")) throw new IllegalArgumentException("Invalid group name: " + group);
     }
 
     private void load() throws IOException {

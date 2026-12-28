@@ -1,5 +1,6 @@
 package dev.kafkait.net;
 
+import dev.kafkait.group.UnknownMemberException;
 import dev.kafkait.topic.Topic.Location;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -9,6 +10,8 @@ import java.io.IOException;
 import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.locks.ReentrantLock;
@@ -89,6 +92,34 @@ public final class Client implements AutoCloseable {
         return new Progress(reply.getLong(), reply.getLong());
     }
 
+    // Consumer uses these three, so that nobody has to send heartbeats by hand
+
+    String joinGroup(String group, String topic) throws IOException {
+        return Fields.readText(send(Server.JOIN_GROUP, body -> {
+            Fields.writeText(body, group);
+            Fields.writeText(body, topic);
+        }));
+    }
+
+    List<Integer> heartbeat(String group, String topic, String memberId) throws IOException {
+        ByteBuffer reply = send(Server.HEARTBEAT, body -> {
+            Fields.writeText(body, group);
+            Fields.writeText(body, topic);
+            Fields.writeText(body, memberId);
+        });
+        List<Integer> partitions = new ArrayList<>();
+        while (reply.hasRemaining()) partitions.add(reply.getInt());
+        return partitions;
+    }
+
+    void leaveGroup(String group, String topic, String memberId) throws IOException {
+        send(Server.LEAVE_GROUP, body -> {
+            Fields.writeText(body, group);
+            Fields.writeText(body, topic);
+            Fields.writeText(body, memberId);
+        });
+    }
+
     private interface BodyWriter {
         void writeTo(DataOutputStream body) throws IOException;
     }
@@ -107,7 +138,9 @@ public final class Client implements AutoCloseable {
         }
 
         if (reply.type() != Server.OK) {
-            throw new IOException(new String(reply.body(), StandardCharsets.UTF_8));
+            String error = new String(reply.body(), StandardCharsets.UTF_8);
+            if (reply.type() == Server.UNKNOWN_MEMBER) throw new UnknownMemberException(error);
+            throw new IOException(error);
         }
         return ByteBuffer.wrap(reply.body());
     }
