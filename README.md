@@ -45,26 +45,77 @@ Now kill the server with `kill -9`, start it again, and fetch the same message. 
 
 ## How it works
 
+Imagine a shop. When someone pays, the email service and the accounts service both need to know. The shop could call each of them, but if one is down, it misses the payment.
+
+So the shop sends a message to a broker instead. The broker saves it, and each service reads it when it's ready. That is what Kafka does, and Kafkait is a small version of it.
+
+### 1. Messages go into a topic
+
+A **topic** is a named list of messages, such as `payments`. It is split into **partitions**, so that several programs can share the reading.
+
+Here are five payments, sent to a topic with 3 partitions. The customer's name is the **key**:
+
 ```
-client ──► Server ──► Broker ──► Topic ──► Log ──► Segment ──► disk
-           network    picks a    picks a   picks    reads and
-                      topic      partition a file   writes it
+partition 0:   0 asha paid 500 │ 1 ravi paid 200 │ 2 asha refund 500 │ 3 ravi paid 50
+partition 1:   0 meera paid 900
+partition 2:   (empty)
 ```
 
-| Part | Job |
+- New messages always go at the end. The number in front of each one is its **offset**.
+- The same key always goes to the same partition. So Asha's refund always comes after her payment.
+- Different keys can share a partition, like Asha and Ravi. There is no fixed order between partitions.
+
+The key is shown here to make it clear. It only picks the partition, and isn't saved with the message.
+
+### 2. Consumers read them
+
+A **consumer** is a program that reads messages. Reading doesn't delete anything, so many programs can read the same ones.
+
+Consumers work in **groups**. Each group gets every message, and the consumers inside a group split the partitions:
+
+```
+group "email"       consumer A reads partitions 0 and 2
+                    consumer B reads partition 1
+
+group "accounts"    consumer C reads partitions 0, 1 and 2
+```
+
+If B dies, A takes over partition 1. This is called a **rebalance**.
+
+### 3. Each group remembers its place
+
+After processing a message, a consumer **commits**: it saves the offset to read next, like a bookmark. After a restart, it continues from there.
+
+If it crashes after processing a message but before committing, it reads that message again. So a message can arrive twice, but it isn't skipped. This is called **at-least-once** delivery.
+
+### 4. Everything is saved to disk
+
+Each partition is a folder of files, and new messages are added at the end. The broker confirms a message only after writing it to the file. If the broker crashes, it reads the files again when it starts.
+
+### Where this is in the code
+
+A message passes through these classes, from top to bottom:
+
+| Class | Question it answers |
 |---|---|
-| `Server` | Gives each client its own virtual thread |
-| `Broker` | Creates topics and finds them again after a restart |
-| `Topic` | Sends messages with the same key to the same partition |
-| `Log` | One partition: splits messages across files and finds the right one |
-| `Segment` | One file of messages, plus a small index |
-| `Record` | One message as bytes, with a checksum |
+| `Server` | What is this client asking for? |
+| `Broker` | Which topic? |
+| `Topic` | Which partition? |
+| `Log` | Which file of that partition? |
+| `Segment` | Where in the file? |
+| `Record` | What does the message look like as bytes? |
 
-A message on disk looks like this:
+Two more take care of groups: `GroupCoordinator` decides who reads which partition, and `OffsetStore` keeps the bookmarks.
+
+On disk, each message has its length in front, to show where it ends, and a checksum, to detect damage:
 
 ```
 [length: 4 bytes][checksum: 4 bytes][message]
 ```
+
+### How real Kafka is different
+
+The ideas above are the same in Kafka. The biggest difference is that Kafka runs on several machines and keeps copies of each partition, so it can survive losing a whole machine. It also deletes old messages after a set time, and reads and writes them in batches to be faster.
 
 ## What it can do
 
